@@ -99,6 +99,11 @@ tokit:
   fee:
     # 2차 거래 편도 수수료율 (매수/매도 각각 부과). 0.001 = 0.1%
     trading-rate: ${TRADING_FEE_RATE:0.001}
+  profiling:
+    matching:
+      # 매칭 트랜잭션 구간별 비용 계측. 성능 분석용이며 운영에서는 끈 상태로 둔다.
+      # 켜면 tokit.matching.phase{phase=...} 타이머가 /actuator/prometheus 에 노출된다.
+      enabled: ${MATCHING_PROFILING_ENABLED:false}
   jwt:
     # 로컬 개발용 기본 시크릿. 운영 환경에서는 반드시 JWT_SECRET 환경변수로 주입해야 합니다.
     secret: ${JWT_SECRET:tokit-local-development-secret-key-do-not-use-in-production-0123456789}
