@@ -9,6 +9,8 @@ import com.tokit.domain.order.entity.OrderType;
 import com.tokit.domain.order.repository.OrderRepository;
 import com.tokit.domain.orderbook.service.OrderBookService;
 import com.tokit.global.event.PostCommitEvents;
+import com.tokit.global.observability.MatchingPhaseProfiler;
+import com.tokit.global.observability.MatchingPhaseProfiler.Phase;
 import com.tokit.domain.trade.service.TradeService;
 import com.tokit.infra.redis.OrderBookDto;
 import com.tokit.infra.redis.RedisOrderBookRepository;
@@ -52,24 +54,34 @@ public class MatchingService {
     private final RedisOrderBookRepository redisOrderBookRepository;
     private final SimpMessagingTemplate messagingTemplate;
     private final ApplicationEventPublisher eventPublisher;
+    private final MatchingPhaseProfiler profiler;
 
     @Transactional
     public void matchOrder(Order order) {
         log.info("Starting match process for order id: {}, symbol: {}", order.getId(), order.getAssetSymbol());
 
+        // 구간별 비용을 기록한다. 계측이 꺼져 있으면(기본값) 분기 하나로 끝난다.
+        profiler.beginTransaction();
+
         // 0. 종목 행에 배타 락을 건다. 이 아래의 "활성 주문 조회 → 체결 계산 → 잔량 갱신"은
         //    read-modify-write라 락이 없으면 같은 매도 주문이 여러 스레드에서 중복 체결된다.
         //    락은 이 트랜잭션이 커밋될 때 풀리므로, 다음 스레드는 반드시 갱신된 잔량을 읽는다.
+        //    락 획득까지의 대기 시간은 앞선 체결이 끝나기를 기다린 시간이다. 처리량 상한을
+        //    정하는 것은 이 대기가 아니라 락을 쥐고 있는 구간이므로 따로 기록한다.
+        long assetLockStarted = profiler.tick();
         assetRepository.findBySymbolForUpdate(order.getAssetSymbol())
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Asset not found with symbol: " + order.getAssetSymbol()));
+        profiler.record(Phase.ASSET_LOCK, assetLockStarted);
 
         // 0-1. 락을 잡은 뒤 주문 상태를 다시 읽는다.
         //      컨슈머가 주문을 읽은 시점과 여기 도달한 시점 사이에 사용자가 취소했을 수 있고,
         //      그대로 진행하면 아래 save가 취소된 주문을 다시 활성 상태로 되살린다.
+        long orderReloadStarted = profiler.tick();
         final Order incomingOrder = orderRepository.findByIdWithAsset(order.getId())
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Order not found with id: " + order.getId()));
+        profiler.record(Phase.ORDER_RELOAD, orderReloadStarted);
         if (!ACTIVE_STATUSES.contains(incomingOrder.getStatus())) {
             log.info("Skipping match for order {} — no longer active (status={})",
                     incomingOrder.getId(), incomingOrder.getStatus());
@@ -80,15 +92,19 @@ public class MatchingService {
         //    방향·가격 조건을 DB로 내리지 않으면 체결되지 않고 남은 주문이 쌓일수록
         //    주문 1건당 읽는 행이 늘어나, 호가창이 커질수록 매칭이 느려진다.
         OrderType oppositeType = incomingOrder.getOrderType() == OrderType.BUY ? OrderType.SELL : OrderType.BUY;
+        long candidateQueryStarted = profiler.tick();
         List<Order> oppositeOrders = orderRepository.findMatchableOrders(
                 incomingOrder.getAssetSymbol(),
                 oppositeType,
                 incomingOrder.getPrice(),
                 ACTIVE_STATUSES,
                 Pageable.ofSize(MATCH_CANDIDATE_LIMIT));
+        profiler.record(Phase.CANDIDATE_QUERY, candidateQueryStarted);
 
         // 2. 매칭 엔진 실행
+        long matchEngineStarted = profiler.tick();
         MatchResult result = matchingEngine.match(incomingOrder, oppositeOrders);
+        profiler.record(Phase.MATCH_ENGINE, matchEngineStarted);
 
         // 3. 체결 결과 반영 및 Trade 저장
         for (MatchResult.Match match : result.matches()) {
@@ -102,25 +118,37 @@ public class MatchingService {
             // 메이커는 한 매칭에서 한 번만 체결되므로 현재 잔량이 곧 이 체결 직후의 잔량이다.
             BigDecimal buyerRemainAfter = incomingOrder.getOrderType() == OrderType.BUY
                     ? match.incomingRemainAfter() : maker.getRemainingQuantity();
+            long settlementStarted = profiler.tick();
             tradeService.saveTrade(buyOrderId, sellOrderId, incomingOrder.getAssetSymbol(), price, quantity, buyerRemainAfter);
+            profiler.record(Phase.SETTLEMENT, settlementStarted);
 
             // 체결분만큼 양쪽 가격대에서 잔량을 덜어낸다.
             // 테이커는 자기 지정가에, 메이커는 자기 호가에 올라가 있다.
+            long orderBookStarted = profiler.tick();
             orderBookService.reduceFilled(maker, quantity);
             orderBookService.reduceFilled(incomingOrder, quantity);
+            profiler.record(Phase.ORDER_BOOK_DELTA, orderBookStarted);
 
             // 메이커 주문 DB 업데이트
+            long makerSaveStarted = profiler.tick();
             orderRepository.save(maker);
+            profiler.record(Phase.ORDER_SAVE, makerSaveStarted);
         }
 
         // 4. 신규 주문 DB 업데이트
+        long incomingSaveStarted = profiler.tick();
         orderRepository.save(incomingOrder);
+        profiler.record(Phase.ORDER_SAVE, incomingSaveStarted);
 
         // 5. 호가창 브로드캐스트는 커밋 이후로 미룬다.
         //    여기서 바로 보내면 롤백 시 이미 잘못된 호가창을 내보낸 뒤가 되고,
         //    네트워크 I/O가 종목 락을 쥔 시간을 늘려 매칭 처리량을 깎는다.
         eventPublisher.publishEvent(
                 new PostCommitEvents.OrderBookChanged(incomingOrder.getAssetSymbol()));
+
+        // 6. 쌓인 UPDATE를 내보내는 비용과 커밋 자체를 구분하기 위해 flush를 여기서 재어둔다.
+        //    계측이 꺼져 있으면 아무 일도 하지 않고, 켜져 있어도 커밋 직전의 flush를 앞당길 뿐이다.
+        profiler.measureFlush();
     }
 
     /** 커밋이 끝나고 락이 풀린 뒤에 실행된다. */

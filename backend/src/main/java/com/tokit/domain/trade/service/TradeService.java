@@ -15,6 +15,8 @@ import com.tokit.domain.fee.entity.TradeFee;
 import com.tokit.domain.fee.repository.TradeFeeRepository;
 import com.tokit.domain.fee.service.FeePolicy;
 import com.tokit.global.event.PostCommitEvents;
+import com.tokit.global.observability.MatchingPhaseProfiler;
+import com.tokit.global.observability.MatchingPhaseProfiler.Phase;
 import com.tokit.global.observability.TradingMetrics;
 import com.tokit.infra.rabbitmq.TradeEvent;
 import com.tokit.infra.rabbitmq.OrderEventPublisher;
@@ -52,18 +54,21 @@ public class TradeService {
     private final TradeFeeRepository tradeFeeRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final TradeStreamBroadcaster tradeStreamBroadcaster;
+    private final MatchingPhaseProfiler profiler;
     
     // 심볼별 SSE Emitter 리스트 관리
 
     @Transactional
     public Trade saveTrade(Long buyOrderId, Long sellOrderId, String assetSymbol, BigDecimal price, BigDecimal quantity,
                            BigDecimal buyerRemainAfter) {
+        long entityLoadStarted = profiler.tick();
         Order buyOrder = orderRepository.findById(buyOrderId)
                 .orElseThrow(() -> new IllegalArgumentException("Buy order not found: " + buyOrderId));
         Order sellOrder = orderRepository.findById(sellOrderId)
                 .orElseThrow(() -> new IllegalArgumentException("Sell order not found: " + sellOrderId));
         Asset asset = assetRepository.findBySymbol(assetSymbol)
                 .orElseThrow(() -> new IllegalArgumentException("Asset not found with symbol: " + assetSymbol));
+        profiler.record(Phase.SETTLE_ENTITY_LOAD, entityLoadStarted);
 
         Trade trade = Trade.builder()
                 .buyOrder(buyOrder)
@@ -84,10 +89,14 @@ public class TradeService {
         // 2. 매수자(Buyer)와 매도자(Seller)의 원화(KRW) 지갑 비관적 락 조회 및 업데이트
         //    매수자/매도자 순서가 아니라 userId 오름차순으로 잡는다. 서로 다른 종목의 체결은
         //    병렬로 진행되므로, 역할 순서로 잡으면 A↔B가 반대 방향으로 동시에 체결될 때 교착이 생긴다.
+        //    락 조회 전에 Hibernate가 보류된 변경을 flush하므로, 이 구간에는 직전까지 쌓인
+        //    UPDATE를 내보내는 비용도 섞여 들어온다.
+        long krwLockStarted = profiler.tick();
         WalletLockOrder.Locked<Wallet> krwWallets = WalletLockOrder.inUserIdOrder(buyerId, sellerId,
                 userId -> walletRepository.findKrwWalletByUserIdWithPessimisticLock(userId)
                         .orElseThrow(() -> new IllegalArgumentException(
                                 (userId.equals(buyerId) ? "Buyer" : "Seller") + " KRW wallet not found")));
+        profiler.record(Phase.SETTLE_KRW_WALLET_LOCK, krwLockStarted);
         Wallet buyerKrwWallet = krwWallets.first();
         Wallet sellerKrwWallet = krwWallets.second();
 
@@ -107,6 +116,7 @@ public class TradeService {
         // 3. 매수자(Buyer)와 매도자(Seller)의 토큰(Asset) 지갑 비관적 락 조회 및 업데이트
         //    KRW 지갑과 같은 규칙(userId 오름차순)으로 잡는다.
         //    매수자는 지갑이 없을 수 있으므로 없으면 새로 생성한다.
+        long assetLockStarted = profiler.tick();
         WalletLockOrder.Locked<Wallet> assetWallets = WalletLockOrder.inUserIdOrder(buyerId, sellerId,
                 userId -> userId.equals(buyerId)
                         ? walletRepository.findAssetWalletByUserIdAndAssetIdWithPessimisticLock(userId, asset.getId())
@@ -118,6 +128,7 @@ public class TradeService {
                                         .build()))
                         : walletRepository.findAssetWalletByUserIdAndAssetIdWithPessimisticLock(userId, asset.getId())
                                 .orElseThrow(() -> new IllegalArgumentException("Seller Asset wallet not found")));
+        profiler.record(Phase.SETTLE_ASSET_WALLET_LOCK, assetLockStarted);
         Wallet buyerAssetWallet = assetWallets.first();
         Wallet sellerAssetWallet = assetWallets.second();
 
@@ -126,7 +137,9 @@ public class TradeService {
         // 매수자: 토큰 잔고 증가
         buyerAssetWallet.updateBalance(buyerAssetWallet.getBalance().add(quantity), buyerAssetWallet.getLockedBalance());
         
+        long tradeInsertStarted = profiler.tick();
         Trade savedTrade = tradeRepository.save(trade);
+        profiler.record(Phase.SETTLE_TRADE_INSERT, tradeInsertStarted);
         
         // RabbitMQ 체결 이벤트 발행 (온체인 동기화용)
         TradeEvent tradeEvent = new TradeEvent(
@@ -144,8 +157,10 @@ public class TradeService {
         eventPublisher.publishEvent(new PostCommitEvents.TradeSettled(
                 savedTrade.getId(), assetSymbol, tradeEvent));
 
+        long feeLedgerStarted = profiler.tick();
         recordFee(savedTrade, buyOrder.getUser(), TradeFee.FeeSide.BUY, totalAmount, fee);
         recordFee(savedTrade, sellOrder.getUser(), TradeFee.FeeSide.SELL, totalAmount, fee);
+        profiler.record(Phase.SETTLE_FEE_LEDGER, feeLedgerStarted);
 
         tradingMetrics.recordTradeSettled();
 

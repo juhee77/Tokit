@@ -4,6 +4,7 @@ import com.tokit.domain.asset.entity.Asset;
 import com.tokit.domain.asset.repository.AssetRepository;
 import com.tokit.domain.orderbook.service.OrderBookService;
 import com.tokit.global.event.PostCommitEvents;
+import com.tokit.global.observability.MatchingPhaseProfiler;
 import com.tokit.domain.matching.engine.MatchResult;
 import com.tokit.domain.matching.engine.MatchingEngine;
 import com.tokit.domain.order.entity.Order;
@@ -65,6 +66,10 @@ class MatchingServiceTest {
 
     @Mock
     private SimpMessagingTemplate messagingTemplate;
+
+    /** 계측기는 비활성 상태를 흉내 내기만 하면 된다. tick()은 0, record()는 no-op이다. */
+    @Mock
+    private MatchingPhaseProfiler profiler;
 
     private User buyer;
     private User seller;
