@@ -66,6 +66,10 @@ class TradeServiceTest {
     @Mock
     private com.tokit.domain.fee.repository.TradeFeeRepository tradeFeeRepository;
 
+    /** 계측기는 비활성 상태를 흉내 내기만 하면 된다. tick()은 0, record()는 no-op이다. */
+    @Mock
+    private com.tokit.global.observability.MatchingPhaseProfiler profiler;
+
     @Spy
     private com.tokit.domain.fee.service.FeePolicy feePolicy =
             new com.tokit.domain.fee.service.FeePolicy(new java.math.BigDecimal("0.001"));
