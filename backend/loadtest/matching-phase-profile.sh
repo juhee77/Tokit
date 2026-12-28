@@ -47,6 +47,8 @@ $PG <<'SQL'
 DELETE FROM wallets w USING wallets w2
 WHERE w.user_id=w2.user_id AND w.asset_id IS NULL AND w2.asset_id IS NULL AND w.id>w2.id
   AND w.user_id IN (SELECT id FROM users WHERE email LIKE 'loadtest-%');
+-- 주문은 실명확인을 마친 사용자만 낼 수 있다. 측정 계정은 온체인과 무관하므로 DB에서 직접 승인한다.
+UPDATE users SET kyc_status=true WHERE email LIKE 'loadtest-%';
 UPDATE wallets SET balance=100000000000, locked_balance=0
 WHERE asset_id IS NULL AND user_id IN (SELECT id FROM users WHERE email LIKE 'loadtest-%');
 -- 매도 측이 토큰을 가져야 체결이 일어난다. 매수 측도 미리 만들어 체결 중 지갑 생성 insert를 뺀다.

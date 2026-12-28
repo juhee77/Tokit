@@ -58,4 +58,9 @@ public class Asset {
     public void updateStatus(String status) {
         this.status = status;
     }
+
+    /** 2차 시장에서 거래할 수 있는 상태인지. 청약 중인 종목은 아직 유통되지 않는다. */
+    public boolean isTradable() {
+        return "거래중".equals(status) || "상장완료".equals(status);
+    }
 }

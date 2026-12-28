@@ -51,6 +51,15 @@ public class OrderService {
         User user = userService.getUserById(userId);
         Asset asset = assetService.getAssetBySymbol(assetSymbol);
 
+        // 온체인 이체는 화이트리스트(실명확인 완료) 지갑 사이에서만 허용된다. 여기서 막지 않으면
+        // 원장에서는 체결되고 온체인에서는 거절되는 거래가 생긴다.
+        if (!user.isKycStatus()) {
+            throw new BusinessException("실명확인을 완료한 뒤 주문할 수 있습니다.", ErrorCode.KYC_REQUIRED);
+        }
+        if (!asset.isTradable()) {
+            throw new BusinessException("현재 거래할 수 없는 종목입니다.", ErrorCode.ASSET_NOT_TRADABLE);
+        }
+
         // 예치금 홀딩 (비관적 락)
         if (orderType == OrderType.BUY) {
             Wallet krwWallet = walletRepository.findKrwWalletByUserIdWithPessimisticLock(userId)

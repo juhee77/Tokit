@@ -113,7 +113,11 @@ public class AssetService {
             throw new BusinessException("현재 청약 진행 중인 자산이 아닙니다.", ErrorCode.INVALID_INPUT_VALUE);
         }
 
-        BigDecimal tokenQuantity = amount.divide(asset.getIssuePrice(), 4, RoundingMode.HALF_UP);
+        // 납입액보다 많은 토큰을 배정하지 않도록 버림한다.
+        BigDecimal tokenQuantity = amount.divide(asset.getIssuePrice(), 4, RoundingMode.DOWN);
+        if (tokenQuantity.signum() == 0) {
+            throw new BusinessException("배정받을 수 있는 최소 수량보다 적은 금액입니다.", ErrorCode.INVALID_INPUT_VALUE);
+        }
         verifyTotalSupply(asset, tokenQuantity);
 
         // 1. 원화 예치금 지갑 잠금 및 잔액 차감

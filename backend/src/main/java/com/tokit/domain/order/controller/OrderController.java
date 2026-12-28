@@ -1,5 +1,6 @@
 package com.tokit.domain.order.controller;
 
+import jakarta.validation.constraints.Digits;
 import com.tokit.domain.order.entity.Order;
 import com.tokit.domain.order.entity.OrderStatus;
 import com.tokit.domain.order.entity.OrderType;
@@ -33,8 +34,10 @@ public class OrderController {
     public record PlaceOrderRequest(
         @NotBlank(message = "Asset Symbol is required") String assetSymbol,
         @NotNull(message = "Order Type (BUY/SELL) is required") OrderType orderType,
-        @NotNull(message = "Price is required") @Positive(message = "Price must be positive") BigDecimal price,
-        @NotNull(message = "Quantity is required") @Positive(message = "Quantity must be positive") BigDecimal quantity
+        @NotNull(message = "Price is required") @Positive(message = "Price must be positive")
+        @Digits(integer = 12, fraction = 0, message = "주문 가격은 원 단위 정수여야 합니다.") BigDecimal price,
+        @NotNull(message = "Quantity is required") @Positive(message = "Quantity must be positive")
+        @Digits(integer = 12, fraction = 4, message = "주문 수량은 소수점 4자리까지 입력할 수 있습니다.") BigDecimal quantity
     ) {}
 
     public record OrderResponse(

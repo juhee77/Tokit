@@ -86,6 +86,7 @@ class OrderServiceTest {
                 .name("Order Buyer")
                 .email("buyer.order@tokit.com")
                 .walletAddress("0xBUYER_ORDER_ADDRESS_01")
+                .kycStatus(true)
                 .build();
         ReflectionTestUtils.setField(buyer, "id", 1L);
 
@@ -93,6 +94,7 @@ class OrderServiceTest {
                 .name("Order Seller")
                 .email("seller.order@tokit.com")
                 .walletAddress("0xSELLER_ORDER_ADDRESS_02")
+                .kycStatus(true)
                 .build();
         ReflectionTestUtils.setField(seller, "id", 2L);
 
@@ -295,6 +297,32 @@ class OrderServiceTest {
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.HANDLE_ACCESS_DENIED);
 
         assertThat(othersOrder.getStatus()).isEqualTo(OrderStatus.OPEN);
+        verifyNoInteractions(walletRepository);
+    }
+
+    @Test
+    @DisplayName("placeOrder: 실명확인을 마치지 않은 사용자의 주문은 돈을 묶기 전에 거절한다.")
+    void placeOrder_WithoutKyc_Rejected() {
+        buyer.updateKycStatus(false);
+        when(userService.getUserById(1L)).thenReturn(buyer);
+        when(assetService.getAssetBySymbol("YEOUIDO-STO")).thenReturn(testAsset);
+
+        assertThatThrownBy(() -> orderService.placeOrder(1L, "YEOUIDO-STO", OrderType.BUY,
+                new BigDecimal("10000"), BigDecimal.ONE))
+                .extracting("errorCode").isEqualTo(ErrorCode.KYC_REQUIRED);
+        verifyNoInteractions(walletRepository);
+    }
+
+    @Test
+    @DisplayName("placeOrder: 청약 중인 종목은 2차 시장에서 주문할 수 없다.")
+    void placeOrder_AssetInOffering_Rejected() {
+        ReflectionTestUtils.setField(testAsset, "status", "청약중");
+        when(userService.getUserById(1L)).thenReturn(buyer);
+        when(assetService.getAssetBySymbol("YEOUIDO-STO")).thenReturn(testAsset);
+
+        assertThatThrownBy(() -> orderService.placeOrder(1L, "YEOUIDO-STO", OrderType.BUY,
+                new BigDecimal("10000"), BigDecimal.ONE))
+                .extracting("errorCode").isEqualTo(ErrorCode.ASSET_NOT_TRADABLE);
         verifyNoInteractions(walletRepository);
     }
 }

@@ -1,5 +1,6 @@
 package com.tokit.domain.asset.controller;
 
+import jakarta.validation.constraints.Digits;
 import com.tokit.domain.asset.entity.Asset;
 import com.tokit.domain.asset.service.AssetService;
 import com.tokit.global.annotation.Idempotent;
@@ -64,7 +65,8 @@ public class AssetController {
     }
 
     public record SubscribeAssetRequest(
-            @NotNull(message = "투자 금액은 필수입니다.") @Positive(message = "투자 금액은 양수여야 합니다.") BigDecimal amount
+            @NotNull(message = "투자 금액은 필수입니다.") @Positive(message = "투자 금액은 양수여야 합니다.")
+            @Digits(integer = 12, fraction = 0, message = "투자 금액은 원 단위 정수여야 합니다.") BigDecimal amount
     ) {}
 
     @PostMapping
