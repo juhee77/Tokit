@@ -15,22 +15,10 @@
 #   4) 앱을 다시 띄워, 오직 소진만 일어나는 상태에서 30초를 잰다
 set -e
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-S="${TMPDIR:-/tmp}/tokit-scaling"; mkdir -p "$S"
-PG="docker exec -i tokit-postgres psql -U tokit -d tokit -q"
-depth(){ curl -s -u tokit:tokit "http://localhost:15672/api/queues/%2F/tokit.order.queue" \
-         | python3 -c "import sys,json;print(json.load(sys.stdin)['messages'])"; }
+OUT="${OUT:-${TMPDIR:-/tmp}/tokit-scaling}"; mkdir -p "$OUT"
+CONC=4
+source "$REPO/backend/loadtest/lib.sh"
 loadavg(){ uptime | sed 's/.*averages*: *//' | awk '{print int($1)}'; }
-
-stop_app(){ PID=$(lsof -ti :18080 2>/dev/null || true); [ -n "$PID" ] && kill $PID 2>/dev/null || true
-            while lsof -ti :18080 >/dev/null 2>&1; do sleep 1; done; }
-
-start_app(){ cd "$REPO/backend"
-             PORT=18080 MANAGEMENT_PORT=18081 \
-               SPRING_PROFILES_ACTIVE="${SPRING_PROFILES_ACTIVE:-loadtest}" \
-               SPRING_RABBITMQ_LISTENER_SIMPLE_CONCURRENCY=4 \
-               SPRING_RABBITMQ_LISTENER_SIMPLE_MAX_CONCURRENCY=4 \
-               java -jar build/libs/backend-0.0.1-SNAPSHOT.jar > $S/app.log 2>&1 &
-             while ! grep -qE "Started TokitApplication|APPLICATION FAILED" $S/app.log 2>/dev/null; do sleep 2; done; }
 
 settle(){ # 호스트가 조용해질 때까지 대기 (최대 4분)
   local limit=$((SECONDS+240))
@@ -41,16 +29,15 @@ settle(){ # 호스트가 조용해질 때까지 대기 (최대 4분)
 run_case(){
   local label="$1" script="$2" symbols="$3"
   stop_app
-  docker exec tokit-rabbitmq rabbitmqctl purge_queue tokit.order.queue >/dev/null 2>&1 || true
-  docker exec tokit-rabbitmq rabbitmqctl purge_queue tokit.order.dlq   >/dev/null 2>&1 || true
+  purge_queues
   $PG <<SQL
 DELETE FROM order_book_levels;
 DELETE FROM orders  WHERE asset_id IN (SELECT id FROM assets WHERE symbol LIKE 'LOADTEST%');
 DELETE FROM wallets WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'loadtest-%');
 DELETE FROM users   WHERE email LIKE 'loadtest-%';
 DELETE FROM assets  WHERE symbol LIKE 'LOADTEST%';
-DELETE FROM issuers WHERE biz_reg_no='loadtest-issuer';
-INSERT INTO issuers (company_name, biz_reg_no) VALUES ('LoadTest Issuer','loadtest-issuer');
+INSERT INTO issuers (company_name, biz_reg_no) VALUES ('LoadTest Issuer','loadtest-issuer')
+ON CONFLICT (biz_reg_no) DO NOTHING;
 INSERT INTO assets (issuer_id,name,symbol,total_supply,issue_price,status,contract_address)
 SELECT i.id,'LoadTest '||n,'LOADTEST'||CASE WHEN n=1 THEN '' ELSE n::text END,
        1000000,10000,'거래중','0xLT'||n
@@ -74,7 +61,8 @@ SQL
   # 측정 창(30초)보다 충분히 큰 백로그를 만든다. 큐가 창 안에 마르면 하한값만 나온다.
   docker run --rm -i --add-host=host.docker.internal:host-gateway -v "$PWD:/scripts" \
     -e VUS="${LOAD_VUS:-20}" -e STEADY="${LOAD_STEADY:-60s}" \
-    grafana/k6:latest run "/scripts/$script" >/dev/null 2>&1 || true
+    grafana/k6:latest run "/scripts/$script" > "$OUT/k6.log" 2>&1 \
+    || fail "k6 실행에 실패했습니다. 로그: $OUT/k6.log"
 
   # 2) 앱 정지 — 부하 생성과 측정을 분리한다
   stop_app
