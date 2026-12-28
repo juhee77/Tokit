@@ -122,6 +122,15 @@ class OrderServiceTest {
         ReflectionTestUtils.setField(assetWallet, "id", 101L);
     }
 
+    /** 취소는 락 전에 소유자·종목만 읽고, 락을 잡은 뒤에 주문을 읽는다. */
+    private void givenOrder(Long id, Order order) {
+        when(orderRepository.findKeyById(id)).thenReturn(Optional.of(new OrderRepository.OrderKey() {
+            @Override public Long getUserId() { return order.getUserId(); }
+            @Override public String getAssetSymbol() { return order.getAssetSymbol(); }
+        }));
+        lenient().when(orderRepository.findById(id)).thenReturn(Optional.of(order));
+    }
+
     @Test
     @DisplayName("placeOrder (BUY): 10,000원에 5주(총 5만원) 매수 주문 시 KRW 지갑 잔액이 lockedBalance로 이동하고 RabbitMQ 이벤트가 발행된다.")
     void placeOrder_BuyOrder_Success() {
@@ -204,7 +213,7 @@ class OrderServiceTest {
         ReflectionTestUtils.setField(openOrder, "id", 500L);
 
         when(assetRepository.findBySymbolForUpdate(any())).thenReturn(Optional.of(testAsset));
-        when(orderRepository.findById(500L)).thenReturn(Optional.of(openOrder));
+        givenOrder(500L, openOrder);
         when(walletRepository.findKrwWalletByUserIdWithPessimisticLock(1L)).thenReturn(Optional.of(krwWallet));
 
         // When
@@ -234,7 +243,7 @@ class OrderServiceTest {
         ReflectionTestUtils.setField(partialOrder, "id", 501L);
 
         when(assetRepository.findBySymbolForUpdate(any())).thenReturn(Optional.of(testAsset));
-        when(orderRepository.findById(501L)).thenReturn(Optional.of(partialOrder));
+        givenOrder(501L, partialOrder);
         when(walletRepository.findAssetWalletByUserIdAndAssetIdWithPessimisticLock(2L, 10L)).thenReturn(Optional.of(assetWallet));
 
         // When
@@ -262,7 +271,7 @@ class OrderServiceTest {
         ReflectionTestUtils.setField(filledOrder, "id", 502L);
 
         when(assetRepository.findBySymbolForUpdate(any())).thenReturn(Optional.of(testAsset));
-        when(orderRepository.findById(502L)).thenReturn(Optional.of(filledOrder));
+        givenOrder(502L, filledOrder);
 
         // When & Then
         assertThatThrownBy(() -> orderService.cancelOrder(502L, 1L))
@@ -287,7 +296,7 @@ class OrderServiceTest {
                 .build();
         ReflectionTestUtils.setField(othersOrder, "id", 503L);
 
-        when(orderRepository.findById(503L)).thenReturn(Optional.of(othersOrder));
+        givenOrder(503L, othersOrder);
 
         // When & Then
         assertThatThrownBy(() -> orderService.cancelOrder(503L, 2L))

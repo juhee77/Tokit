@@ -90,15 +90,11 @@ public class FailedOrderEventService {
     @Transactional
     public FailedOrderEvent cancelAndResolve(Long id) {
         FailedOrderEvent failed = getUnresolved(id);
-        Order order = orderRepository.findById(failed.getOrderId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
-
-        if (isActive(order)) {
-            orderService.cancelOrder(order.getId(), order.getUserId());
-            failed.resolve(FailedOrderEvent.Resolution.CANCELED, LocalDateTime.now());
-        } else {
-            failed.resolve(FailedOrderEvent.Resolution.ALREADY_CLOSED, LocalDateTime.now());
-        }
+        // 활성 여부는 종목 락을 잡은 뒤에 판단해야 하므로 여기서 주문을 미리 읽지 않는다.
+        boolean canceled = orderService.cancelIfActive(failed.getOrderId());
+        failed.resolve(canceled
+                ? FailedOrderEvent.Resolution.CANCELED
+                : FailedOrderEvent.Resolution.ALREADY_CLOSED, LocalDateTime.now());
         return failed;
     }
 
