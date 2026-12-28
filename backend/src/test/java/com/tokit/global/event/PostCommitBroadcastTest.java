@@ -1,5 +1,6 @@
 package com.tokit.global.event;
 
+import java.util.List;
 import com.tokit.domain.asset.entity.Asset;
 import com.tokit.domain.asset.repository.AssetRepository;
 import com.tokit.domain.issuer.entity.Issuer;
@@ -111,8 +112,9 @@ class PostCommitBroadcastTest {
     void rollbackMustNotPublishOnChainEvent() {
         assertThatThrownBy(() ->
                 transactionTemplate.execute(status -> {
-                    tradeService.saveTrade(buyOrder.getId(), sellOrder.getId(),
-                            asset.getSymbol(), BigDecimal.valueOf(10000), BigDecimal.ONE, BigDecimal.ZERO);
+                    tradeService.saveTrade(buyOrder, sellOrder, BigDecimal.valueOf(10000), BigDecimal.ONE, BigDecimal.ZERO,
+                        tradeService.lockWalletsForSettlement(
+                                List.of(buyOrder.getUserId(), sellOrder.getUserId()), asset.getId()));
                     // 체결 직후 실패하는 상황. 원장은 롤백되지만, 트랜잭션 안에서 발행했다면
                     // 이벤트는 이미 나간 뒤다.
                     throw new IllegalStateException("체결 직후 장애 재현");
@@ -126,8 +128,9 @@ class PostCommitBroadcastTest {
     @DisplayName("트랜잭션이 커밋되면 체결 이벤트가 정확히 한 번 발행된다.")
     void commitPublishesOnChainEventExactlyOnce() {
         transactionTemplate.execute(status ->
-                tradeService.saveTrade(buyOrder.getId(), sellOrder.getId(),
-                        asset.getSymbol(), BigDecimal.valueOf(10000), BigDecimal.ONE, BigDecimal.ZERO));
+                tradeService.saveTrade(buyOrder, sellOrder, BigDecimal.valueOf(10000), BigDecimal.ONE, BigDecimal.ZERO,
+                        tradeService.lockWalletsForSettlement(
+                                List.of(buyOrder.getUserId(), sellOrder.getUserId()), asset.getId())));
 
         verify(orderEventPublisher, times(1)).publishTrade(any());
     }

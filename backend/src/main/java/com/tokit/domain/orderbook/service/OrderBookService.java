@@ -1,5 +1,8 @@
 package com.tokit.domain.orderbook.service;
 
+import java.util.TreeMap;
+import java.util.Map;
+import com.tokit.domain.matching.engine.MatchResult;
 import com.tokit.domain.order.entity.Order;
 import com.tokit.domain.order.entity.OrderType;
 import com.tokit.domain.orderbook.repository.OrderBookLevelRepository;
@@ -34,10 +37,31 @@ public class OrderBookService {
         applyDelta(order, order.getRemainingQuantity());
     }
 
-    /** 체결된 수량만큼 해당 주문의 가격대에서 잔량을 덜어낸다. */
+    /**
+     * 매칭 한 번의 체결 전부를 가격대별로 합쳐 한 번씩만 반영한다.
+     *
+     * <p>체결마다 반영하면 같은 가격대를 여러 번 갱신하고 빈 가격대 정리도 매번 실행된다.
+     * 테이커는 자기 지정가에, 메이커는 자기 호가에 올라가 있다.
+     */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
-    public void reduceFilled(Order order, BigDecimal filledQuantity) {
-        applyDelta(order, filledQuantity.negate());
+    public void reduceFilled(Order incoming, List<MatchResult.Match> matches) {
+        if (matches.isEmpty()) {
+            return;
+        }
+        // BigDecimal은 자릿수가 다르면 같은 값도 다른 키가 되므로 비교 기반 맵을 쓴다.
+        Map<BigDecimal, BigDecimal> filledByMakerPrice = new TreeMap<>();
+        BigDecimal filled = BigDecimal.ZERO;
+        for (MatchResult.Match match : matches) {
+            filledByMakerPrice.merge(match.makerOrder().getPrice(), match.matchQuantity(), BigDecimal::add);
+            filled = filled.add(match.matchQuantity());
+        }
+
+        Long assetId = incoming.getAsset().getId();
+        String makerSide = matches.getFirst().makerOrder().getOrderType().name();
+        filledByMakerPrice.forEach((price, quantity) ->
+                levelRepository.applyDelta(assetId, makerSide, price, quantity.negate()));
+        levelRepository.applyDelta(assetId, incoming.getOrderType().name(), incoming.getPrice(), filled.negate());
+        levelRepository.removeEmptyLevels(assetId);
     }
 
     /** 취소된 주문의 미체결 잔량을 호가창에서 제거한다. */

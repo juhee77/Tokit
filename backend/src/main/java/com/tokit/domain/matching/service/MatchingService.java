@@ -1,5 +1,6 @@
 package com.tokit.domain.matching.service;
 
+import com.tokit.domain.trade.service.SettlementWallets;
 import com.tokit.domain.matching.engine.MatchResult;
 import com.tokit.domain.asset.repository.AssetRepository;
 import com.tokit.domain.matching.engine.MatchingEngine;
@@ -93,14 +94,13 @@ public class MatchingService {
         // 1. 체결 가능한 반대 방향 주문만 가격-시간 우선순위로 조회한다.
         //    방향·가격 조건을 DB로 내리지 않으면 체결되지 않고 남은 주문이 쌓일수록
         //    주문 1건당 읽는 행이 늘어나, 호가창이 커질수록 매칭이 느려진다.
-        OrderType oppositeType = incomingOrder.getOrderType() == OrderType.BUY ? OrderType.SELL : OrderType.BUY;
+        boolean incomingIsBuy = incomingOrder.getOrderType() == OrderType.BUY;
+        Long assetId = incomingOrder.getAsset().getId();
+        Pageable limit = Pageable.ofSize(MATCH_CANDIDATE_LIMIT);
         long candidateQueryStarted = profiler.tick();
-        List<Order> oppositeOrders = orderRepository.findMatchableOrders(
-                incomingOrder.getAssetSymbol(),
-                oppositeType,
-                incomingOrder.getPrice(),
-                ACTIVE_STATUSES,
-                Pageable.ofSize(MATCH_CANDIDATE_LIMIT));
+        List<Order> oppositeOrders = incomingIsBuy
+                ? orderRepository.findSellOrdersMatchableAt(assetId, incomingOrder.getPrice(), limit)
+                : orderRepository.findBuyOrdersMatchableAt(assetId, incomingOrder.getPrice(), limit);
         profiler.record(Phase.CANDIDATE_QUERY, candidateQueryStarted);
 
         // 2. 매칭 엔진 실행
@@ -109,29 +109,25 @@ public class MatchingService {
         profiler.record(Phase.MATCH_ENGINE, matchEngineStarted);
 
         // 3. 정산에 필요한 지갑을 전부 먼저 잠근다. 체결마다 잠그면 메이커가 여럿일 때 락 순서가 섞인다.
+        SettlementWallets wallets = null;
         if (!result.matches().isEmpty()) {
             Set<Long> participants = new TreeSet<>();
             participants.add(incomingOrder.getUserId());
             result.matches().forEach(match -> participants.add(match.makerOrder().getUserId()));
             long walletLockStarted = profiler.tick();
-            tradeService.lockWalletsForSettlement(participants, incomingOrder.getAsset().getId());
+            wallets = tradeService.lockWalletsForSettlement(participants, assetId);
             profiler.record(Phase.SETTLEMENT, walletLockStarted);
         }
 
         // 3-1. 체결 결과 반영 및 Trade 저장
         for (MatchResult.Match match : result.matches()) {
             Order maker = match.makerOrder();
-            BigDecimal price = match.matchPrice();
-            BigDecimal quantity = match.matchQuantity();
-
-            // 체결 내역 저장 (TradeService에서 내부적으로 SSE 이벤트 방송)
-            Long buyOrderId = incomingOrder.getOrderType() == OrderType.BUY ? incomingOrder.getId() : maker.getId();
-            Long sellOrderId = incomingOrder.getOrderType() == OrderType.SELL ? incomingOrder.getId() : maker.getId();
             // 메이커는 한 매칭에서 한 번만 체결되므로 현재 잔량이 곧 이 체결 직후의 잔량이다.
-            BigDecimal buyerRemainAfter = incomingOrder.getOrderType() == OrderType.BUY
+            BigDecimal buyerRemainAfter = incomingIsBuy
                     ? match.incomingRemainAfter() : maker.getRemainingQuantity();
             long settlementStarted = profiler.tick();
-            tradeService.saveTrade(buyOrderId, sellOrderId, incomingOrder.getAssetSymbol(), price, quantity, buyerRemainAfter);
+            tradeService.saveTrade(incomingIsBuy ? incomingOrder : maker, incomingIsBuy ? maker : incomingOrder,
+                    match.matchPrice(), match.matchQuantity(), buyerRemainAfter, wallets);
             profiler.record(Phase.SETTLEMENT, settlementStarted);
 
             // 메이커 주문 DB 업데이트
@@ -141,13 +137,9 @@ public class MatchingService {
         }
 
         // 3-2. 체결분만큼 양쪽 가격대에서 잔량을 덜어낸다.
-        //      테이커는 자기 지정가에, 메이커는 자기 호가에 올라가 있다.
         //      호가 행 락은 지갑 락을 모두 잡은 뒤에만 잡는다. 주문 접수도 지갑 → 호가 순서다.
         long orderBookStarted = profiler.tick();
-        for (MatchResult.Match match : result.matches()) {
-            orderBookService.reduceFilled(match.makerOrder(), match.matchQuantity());
-            orderBookService.reduceFilled(incomingOrder, match.matchQuantity());
-        }
+        orderBookService.reduceFilled(incomingOrder, result.matches());
         profiler.record(Phase.ORDER_BOOK_DELTA, orderBookStarted);
 
         // 4. 신규 주문 DB 업데이트

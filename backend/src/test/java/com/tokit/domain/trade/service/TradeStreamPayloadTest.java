@@ -1,5 +1,6 @@
 package com.tokit.domain.trade.service;
 
+import java.util.List;
 import com.tokit.domain.asset.entity.Asset;
 import com.tokit.domain.asset.repository.AssetRepository;
 import com.tokit.domain.fee.repository.TradeFeeRepository;
@@ -111,8 +112,9 @@ class TradeStreamPayloadTest {
     @DisplayName("체결 전파 payload는 엔티티가 아니라 DTO다.")
     void broadcastPayloadMustBeDto() {
         transactionTemplate.execute(status ->
-                tradeService.saveTrade(buyOrder.getId(), sellOrder.getId(),
-                        asset.getSymbol(), BigDecimal.valueOf(10000), BigDecimal.ONE, BigDecimal.ZERO));
+                tradeService.saveTrade(buyOrder, sellOrder, BigDecimal.valueOf(10000), BigDecimal.ONE, BigDecimal.ZERO,
+                        tradeService.lockWalletsForSettlement(
+                                List.of(buyOrder.getUserId(), sellOrder.getUserId()), asset.getId())));
 
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
         verify(tradeStreamBroadcaster).broadcast(
@@ -144,8 +146,9 @@ class TradeStreamPayloadTest {
     @DisplayName("전파 payload를 트랜잭션 밖에서 직렬화해도 지연 로딩 예외가 나지 않는다.")
     void payloadMustBeSerializableOutsideTransaction() throws Exception {
         transactionTemplate.execute(status ->
-                tradeService.saveTrade(buyOrder.getId(), sellOrder.getId(),
-                        asset.getSymbol(), BigDecimal.valueOf(10000), BigDecimal.ONE, BigDecimal.ZERO));
+                tradeService.saveTrade(buyOrder, sellOrder, BigDecimal.valueOf(10000), BigDecimal.ONE, BigDecimal.ZERO,
+                        tradeService.lockWalletsForSettlement(
+                                List.of(buyOrder.getUserId(), sellOrder.getUserId()), asset.getId())));
 
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
         verify(tradeStreamBroadcaster).broadcast(anyString(), anyString(), anyString(), payload.capture());

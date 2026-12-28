@@ -140,7 +140,7 @@ class MatchingServiceTest {
         // 락 획득 후 주문 상태를 다시 읽는다. (취소된 주문을 되살리지 않기 위함)
         when(orderRepository.findByIdWithAsset(buyOrder.getId())).thenReturn(Optional.of(buyOrder));
         // 체결 후보 조회는 방향·가격 조건과 정렬을 DB에서 수행한다.
-        when(orderRepository.findMatchableOrders(eq("PANGYO-STO"), eq(OrderType.SELL), any(), any(), any()))
+        when(orderRepository.findSellOrdersMatchableAt(eq(10L), any(), any()))
                 .thenReturn(List.of(sellOrder));
 
         MatchResult.Match match = new MatchResult.Match(sellOrder, new BigDecimal("10000"), new BigDecimal("10"), BigDecimal.ZERO);
@@ -153,8 +153,8 @@ class MatchingServiceTest {
 
         // Then
         verify(tradeService, times(1)).saveTrade(
-                eq(100L), eq(200L), eq("PANGYO-STO"), eq(new BigDecimal("10000")), eq(new BigDecimal("10")),
-                eq(BigDecimal.ZERO)
+                eq(buyOrder), eq(sellOrder), eq(new BigDecimal("10000")), eq(new BigDecimal("10")),
+                eq(BigDecimal.ZERO), any()
         );
         verify(orderRepository, atLeastOnce()).save(any(Order.class));
 
