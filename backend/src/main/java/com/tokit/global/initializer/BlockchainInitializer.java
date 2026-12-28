@@ -9,6 +9,7 @@ import com.tokit.domain.user.entity.User;
 import com.tokit.domain.user.repository.UserRepository;
 import com.tokit.domain.wallet.entity.Wallet;
 import com.tokit.domain.wallet.repository.WalletRepository;
+import com.tokit.domain.wallet.service.WalletService;
 import com.tokit.infra.blockchain.ContractService;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +32,7 @@ public class BlockchainInitializer implements CommandLineRunner {
     private final UserRepository userRepository;
     private final AssetRepository assetRepository;
     private final WalletRepository walletRepository;
+    private final WalletService walletService;
     private final IssuerRepository issuerRepository;
     private final ContractService contractService;
     private final EntityManager entityManager;
@@ -104,12 +106,7 @@ public class BlockchainInitializer implements CommandLineRunner {
             ).setParameter("password", passwordEncoder.encode(SEED_PASSWORD)).executeUpdate();
 
             User defaultUser = userRepository.findById(1L).get();
-            walletRepository.save(Wallet.builder()
-                    .user(defaultUser)
-                    .asset(null)
-                    .balance(BigDecimal.valueOf(10000000.0))
-                    .lockedBalance(BigDecimal.ZERO)
-                    .build());
+            walletService.openKrwWalletWithDemoGrant(defaultUser, BigDecimal.valueOf(10_000_000));
 
             // Check if HDYT asset exists to seed holding
             Asset hdytAsset = assetRepository.findBySymbol("HDYT").orElse(null);
@@ -198,12 +195,7 @@ public class BlockchainInitializer implements CommandLineRunner {
                 users.add(newUser);
 
                 BigDecimal krwBalance = BigDecimal.valueOf((rand.nextInt(90) + 10) * 1000000L);
-                walletRepository.save(Wallet.builder()
-                        .user(newUser)
-                        .asset(null)
-                        .balance(krwBalance)
-                        .lockedBalance(BigDecimal.ZERO)
-                        .build());
+                walletService.openKrwWalletWithDemoGrant(newUser, krwBalance);
 
                 int holdingsCount = rand.nextInt(2) + 2; 
                 for (int h = 0; h < holdingsCount; h++) {

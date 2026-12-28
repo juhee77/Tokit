@@ -37,6 +37,14 @@ openssl rand -base64 48
 | `BLOCKCHAIN_CONTRACT_ADDRESS` | Hardhat 로컬 첫 배포 주소 |
 | `PORT` / `MANAGEMENT_PORT` | `8080` / `8081` |
 
+## 원화 입출금
+
+| 환경 변수 | 기본값 | `prod` 기본값 | 설명 |
+| :--- | :--- | :--- | :--- |
+| `MOCK_DEPOSIT_ENABLED` | `true` | `false` | 실제 입금 확인 없이 잔액을 늘리는 모의 충전 |
+| `DEMO_SIGNUP_GRANT_ENABLED` | `true` | `false` | 가입 시 원화 1,000만 원과 대표 종목 토큰 지급 |
+| `DEPOSIT_LIMIT_PER_TRANSACTION` / `DEPOSIT_LIMIT_PER_DAY` | `10000000` / `50000000` | 같음 | 사용자별 충전 한도(원) |
+
 ## 로컬 개발
 
 프로필을 지정하지 않으면 기본값으로 바로 기동됩니다. 이때 `SecretsGuard`는 기동을 막지 않고, 운영 프로필이었다면 거부됐을 항목을 경고 로그로 한 번 남깁니다.

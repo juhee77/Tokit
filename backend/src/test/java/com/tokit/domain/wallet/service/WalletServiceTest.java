@@ -33,6 +33,9 @@ class WalletServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private com.tokit.domain.wallet.repository.KrwTransferRepository krwTransferRepository;
+
     private User testUser;
     private Wallet testKrwWallet;
 
@@ -66,11 +69,12 @@ class WalletServiceTest {
     void depositKrw_Success() {
         // Given
         BigDecimal depositAmount = new BigDecimal("1000000");
+        when(krwTransferRepository.sumUserDepositsSince(any(), any())).thenReturn(BigDecimal.ZERO);
         when(walletRepository.findKrwWalletByUserIdWithPessimisticLock(100L))
                 .thenReturn(Optional.of(testKrwWallet));
 
         // When
-        WalletResponse response = walletService.depositKrw(100L, depositAmount);
+        WalletResponse response = walletService.depositKrw(100L, depositAmount, "key-1");
 
         // Then
         assertThat(response).isNotNull();
@@ -81,7 +85,7 @@ class WalletServiceTest {
     @Test
     @DisplayName("depositKrw: 충전 금액이 0원 이하일 경우 IllegalArgumentException 예외가 발생한다.")
     void depositKrw_InvalidAmount_ThrowsException() {
-        assertThatThrownBy(() -> walletService.depositKrw(100L, new BigDecimal("-10000")))
+        assertThatThrownBy(() -> walletService.depositKrw(100L, new BigDecimal("-10000"), "key-1"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("충전 금액은 0보다 커야 합니다.");
     }
@@ -95,7 +99,7 @@ class WalletServiceTest {
                 .thenReturn(Optional.of(testKrwWallet));
 
         // When
-        WalletResponse response = walletService.withdrawKrw(100L, withdrawAmount);
+        WalletResponse response = walletService.withdrawKrw(100L, withdrawAmount, "key-1");
 
         // Then
         assertThat(response).isNotNull();
@@ -112,7 +116,7 @@ class WalletServiceTest {
                 .thenReturn(Optional.of(testKrwWallet));
 
         // When & Then
-        assertThatThrownBy(() -> walletService.withdrawKrw(100L, overAmount))
+        assertThatThrownBy(() -> walletService.withdrawKrw(100L, overAmount, "key-1"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("출금 가능 잔고가 부족합니다.");
     }
@@ -151,5 +155,28 @@ class WalletServiceTest {
         assertThat(summary.totalPortfolioValue().stripTrailingZeros()).isEqualTo(new BigDecimal("650000").stripTrailingZeros());
         assertThat(summary.totalAssetCount()).isEqualTo(1);
         assertThat(summary.wallets()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("depositKrw: 1회 한도와 1일 누적 한도를 넘는 충전은 잔액을 바꾸지 않고 거절한다.")
+    void depositKrw_OverLimits_Rejected() {
+        assertThatThrownBy(() -> walletService.depositKrw(100L, new BigDecimal("10000001"), "key-1"))
+                .hasMessageContaining("1회 충전 한도");
+
+        when(walletRepository.findKrwWalletByUserIdWithPessimisticLock(100L)).thenReturn(Optional.of(testKrwWallet));
+        when(krwTransferRepository.sumUserDepositsSince(any(), any())).thenReturn(new BigDecimal("49000000"));
+        assertThatThrownBy(() -> walletService.depositKrw(100L, new BigDecimal("1000001"), "key-2"))
+                .hasMessageContaining("1일 충전 한도");
+
+        assertThat(testKrwWallet.getBalance()).isEqualByComparingTo("500000");
+    }
+
+    @Test
+    @DisplayName("depositKrw: 모의 충전을 끈 환경에서는 거절한다.")
+    void depositKrw_Disabled_Rejected() throws Exception {
+        setField(walletService, "mockDepositEnabled", false);
+
+        assertThatThrownBy(() -> walletService.depositKrw(100L, new BigDecimal("1000"), "key-1"))
+                .hasMessageContaining("모의 충전");
     }
 }

@@ -61,7 +61,7 @@ class WalletControllerTest {
         WalletController.WalletAmountRequest request = new WalletController.WalletAmountRequest(new BigDecimal("1000000")
         );
 
-        when(walletService.depositKrw(eq(1L), any())).thenReturn(mockWalletResponse);
+        when(walletService.depositKrw(eq(1L), any(), any())).thenReturn(mockWalletResponse);
 
         // When & Then
         mockMvc.perform(post("/api/wallets/deposit")
@@ -96,7 +96,7 @@ class WalletControllerTest {
         WalletController.WalletAmountRequest request = new WalletController.WalletAmountRequest(new BigDecimal("200000")
         );
 
-        when(walletService.withdrawKrw(eq(1L), any())).thenReturn(mockWalletResponse);
+        when(walletService.withdrawKrw(eq(1L), any(), any())).thenReturn(mockWalletResponse);
 
         // When & Then
         mockMvc.perform(post("/api/wallets/withdraw")

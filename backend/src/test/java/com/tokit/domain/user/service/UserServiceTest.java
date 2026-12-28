@@ -43,6 +43,9 @@ class UserServiceTest {
     private AssetRepository assetRepository;
 
     @Mock
+    private com.tokit.domain.wallet.service.WalletService walletService;
+
+    @Mock
     private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
 
     private User testUser;
@@ -89,7 +92,21 @@ class UserServiceTest {
         assertThat(result).isNotNull();
         assertThat(result.getEmail()).isEqualTo("investor.new@tokit.com");
 
+        verify(walletService).openKrwWalletWithDemoGrant(testUser, BigDecimal.valueOf(10_000_000));
         verify(walletRepository, atLeastOnce()).save(any());
+    }
+
+    @Test
+    @DisplayName("signUp: 시연 지급을 끈 환경에서는 잔액 0원 지갑만 만들고 토큰을 주지 않는다.")
+    void signUp_WithoutDemoGrant_OpensEmptyWallet() throws Exception {
+        setField(userService, "demoGrantEnabled", false);
+        when(userRepository.findByEmail("investor.new@tokit.com")).thenReturn(Optional.empty());
+        when(userRepository.save(any(User.class))).thenReturn(testUser);
+
+        userService.signUp("investor.new@tokit.com", "New Investor", "tokit1234", "0xINVESTOR_WALLET_ADDRESS_99");
+
+        verify(walletService).openKrwWalletWithDemoGrant(testUser, BigDecimal.ZERO);
+        verifyNoInteractions(walletRepository, assetRepository);
     }
 
     @Test

@@ -1,5 +1,8 @@
 package com.tokit.domain.user.service;
 
+import java.math.BigDecimal;
+import org.springframework.beans.factory.annotation.Value;
+import com.tokit.domain.wallet.service.WalletService;
 import com.tokit.domain.user.entity.User;
 import com.tokit.domain.user.repository.UserRepository;
 import com.tokit.domain.asset.repository.AssetRepository;
@@ -19,11 +22,18 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class UserService {
 
+    /** 가입 시 지급하는 시연용 예치금. */
+    private static final BigDecimal DEMO_KRW_GRANT = BigDecimal.valueOf(10_000_000);
+
     private final UserRepository userRepository;
     private final ContractService contractService;
     private final WalletRepository walletRepository;
     private final AssetRepository assetRepository;
     private final PasswordEncoder passwordEncoder;
+    private final WalletService walletService;
+
+    @Value("${tokit.demo.signup-grant-enabled:true}")
+    private boolean demoGrantEnabled = true;
 
     @Transactional
     public User signUp(String email, String name, String rawPassword, String walletAddress) {
@@ -41,13 +51,11 @@ public class UserService {
                 .walletAddress(walletAddress)
                 .build());
 
-        // 기본 원화(KRW) 예치금 지갑 자동 개설 (10,000,000 KRW)
-        walletRepository.save(Wallet.builder()
-                .user(newUser)
-                .asset(null)
-                .balance(java.math.BigDecimal.valueOf(10000000.0))
-                .lockedBalance(java.math.BigDecimal.ZERO)
-                .build());
+        // 시연용 예치금과 토큰은 근거 없이 만들어지는 자산이므로 운영 프로필에서는 지급하지 않는다.
+        walletService.openKrwWalletWithDemoGrant(newUser, demoGrantEnabled ? DEMO_KRW_GRANT : BigDecimal.ZERO);
+        if (!demoGrantEnabled) {
+            return newUser;
+        }
 
         // 대표 토큰증권 보유 지갑 개설 및 초기 보유량 시딩
         List<String> defaultSymbols = List.of("HDYT", "GNPM", "BSND", "JJIS");
@@ -56,8 +64,8 @@ public class UserService {
                 walletRepository.save(Wallet.builder()
                         .user(newUser)
                         .asset(asset)
-                        .balance(java.math.BigDecimal.valueOf(1000.0))
-                        .lockedBalance(java.math.BigDecimal.ZERO)
+                        .balance(BigDecimal.valueOf(1000.0))
+                        .lockedBalance(BigDecimal.ZERO)
                         .build());
             });
         }
