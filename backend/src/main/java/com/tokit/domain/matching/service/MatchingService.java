@@ -29,6 +29,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 @Service
@@ -106,7 +108,17 @@ public class MatchingService {
         MatchResult result = matchingEngine.match(incomingOrder, oppositeOrders);
         profiler.record(Phase.MATCH_ENGINE, matchEngineStarted);
 
-        // 3. 체결 결과 반영 및 Trade 저장
+        // 3. 정산에 필요한 지갑을 전부 먼저 잠근다. 체결마다 잠그면 메이커가 여럿일 때 락 순서가 섞인다.
+        if (!result.matches().isEmpty()) {
+            Set<Long> participants = new TreeSet<>();
+            participants.add(incomingOrder.getUserId());
+            result.matches().forEach(match -> participants.add(match.makerOrder().getUserId()));
+            long walletLockStarted = profiler.tick();
+            tradeService.lockWalletsForSettlement(participants, incomingOrder.getAsset().getId());
+            profiler.record(Phase.SETTLEMENT, walletLockStarted);
+        }
+
+        // 3-1. 체결 결과 반영 및 Trade 저장
         for (MatchResult.Match match : result.matches()) {
             Order maker = match.makerOrder();
             BigDecimal price = match.matchPrice();
@@ -122,18 +134,21 @@ public class MatchingService {
             tradeService.saveTrade(buyOrderId, sellOrderId, incomingOrder.getAssetSymbol(), price, quantity, buyerRemainAfter);
             profiler.record(Phase.SETTLEMENT, settlementStarted);
 
-            // 체결분만큼 양쪽 가격대에서 잔량을 덜어낸다.
-            // 테이커는 자기 지정가에, 메이커는 자기 호가에 올라가 있다.
-            long orderBookStarted = profiler.tick();
-            orderBookService.reduceFilled(maker, quantity);
-            orderBookService.reduceFilled(incomingOrder, quantity);
-            profiler.record(Phase.ORDER_BOOK_DELTA, orderBookStarted);
-
             // 메이커 주문 DB 업데이트
             long makerSaveStarted = profiler.tick();
             orderRepository.save(maker);
             profiler.record(Phase.ORDER_SAVE, makerSaveStarted);
         }
+
+        // 3-2. 체결분만큼 양쪽 가격대에서 잔량을 덜어낸다.
+        //      테이커는 자기 지정가에, 메이커는 자기 호가에 올라가 있다.
+        //      호가 행 락은 지갑 락을 모두 잡은 뒤에만 잡는다. 주문 접수도 지갑 → 호가 순서다.
+        long orderBookStarted = profiler.tick();
+        for (MatchResult.Match match : result.matches()) {
+            orderBookService.reduceFilled(match.makerOrder(), match.matchQuantity());
+            orderBookService.reduceFilled(incomingOrder, match.matchQuantity());
+        }
+        profiler.record(Phase.ORDER_BOOK_DELTA, orderBookStarted);
 
         // 4. 신규 주문 DB 업데이트
         long incomingSaveStarted = profiler.tick();
