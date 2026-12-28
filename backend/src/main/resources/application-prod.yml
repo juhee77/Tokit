@@ -1,0 +1,18 @@
+# 운영 프로필 (#44)
+#
+# application.yml은 로컬 개발 편의를 위해 비밀값마다 기본값을 둔다. 이 프로필은 그 기본값을
+# 모두 비워 환경 변수로만 주입받게 하고, SecretsGuard가 누락·기본값·공개 키를 기동 시점에 거부한다.
+# 필요한 환경 변수는 docs/production_env.md에 정리되어 있다.
+spring:
+  datasource:
+    password: ${DB_PASSWORD:}
+  flyway:
+    password: ${DB_PASSWORD:}
+  rabbitmq:
+    password: ${RABBITMQ_PASSWORD:}
+
+tokit:
+  jwt:
+    secret: ${JWT_SECRET:}
+  blockchain:
+    private-key: ${BLOCKCHAIN_PRIVATE_KEY:}
