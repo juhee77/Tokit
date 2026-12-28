@@ -27,6 +27,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
@@ -133,7 +134,12 @@ public class DividendBatchConfig {
     public ItemWriter<DividendPayoutDetail> dividendWriter() {
         return chunk -> {
             log.info("[Dividend Batch Writer] Executing KRW payout and detailing logs for chunk of size: {}", chunk.getItems().size());
-            for (DividendPayoutDetail detail : chunk.getItems()) {
+            // 한 청크가 한 트랜잭션이므로 지갑 락을 정산과 같은 userId 오름차순으로 잡아야 매칭과 교착하지 않는다.
+            List<DividendPayoutDetail> inLockOrder = chunk.getItems().stream()
+                    .map(DividendPayoutDetail.class::cast)
+                    .sorted(Comparator.comparing(detail -> detail.getUser().getId()))
+                    .toList();
+            for (DividendPayoutDetail detail : inLockOrder) {
                 try {
                     // 1. 유저의 KRW 예치금 지갑 락 걸고 조회 (기존에 락 없는 조회에서 락 거는 조회로 변경)
                     Wallet krwWallet = walletRepository.findKrwWalletByUserIdWithPessimisticLock(detail.getUser().getId())

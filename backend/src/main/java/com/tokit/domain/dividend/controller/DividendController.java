@@ -1,8 +1,10 @@
 package com.tokit.domain.dividend.controller;
 
+import jakarta.validation.constraints.Digits;
 import com.tokit.domain.dividend.entity.DividendPayout;
 import com.tokit.domain.dividend.entity.DividendPayoutDetail;
 import com.tokit.domain.dividend.service.DividendService;
+import com.tokit.global.annotation.Idempotent;
 import com.tokit.global.dto.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -31,6 +33,7 @@ public class DividendController {
 
             @NotNull(message = "총 배당 금액은 필수입니다.")
             @Positive(message = "배당 금액은 양수여야 합니다.")
+            @Digits(integer = 16, fraction = 0, message = "배당 금액은 원 단위 정수여야 합니다.")
             BigDecimal totalDividendAmount
     ) {}
 
@@ -82,8 +85,10 @@ public class DividendController {
     }
 
     @PostMapping
-    @Operation(summary = "배당금 지급 등록 및 실행", description = "특정 자산에 배당금을 배정하고 배당 자동 지급 배치를 실행합니다.")
+    @Idempotent
+    @Operation(summary = "배당금 지급 등록 및 실행", description = "특정 자산에 배당금을 배정하고 배당 자동 지급 배치를 실행합니다. (X-Idempotency-Key 필수)")
     public ResponseEntity<ApiResponse<DividendResponse>> createDividendPayout(
+            @RequestHeader("X-Idempotency-Key") String idempotencyKey,
             @RequestBody @Valid CreateDividendRequest request
     ) {
         DividendPayout payout = dividendService.createDividendPayout(request.assetId(), request.totalDividendAmount());
