@@ -77,7 +77,7 @@ const formatKoreanTextAmount = (amountStr: string | number): string => {
   if (num === 0) return "0원"
 
   const units = ["", "만", "억", "조", "경"]
-  let result: string[] = []
+  const result: string[] = []
   let temp = num
 
   let unitIndex = 0

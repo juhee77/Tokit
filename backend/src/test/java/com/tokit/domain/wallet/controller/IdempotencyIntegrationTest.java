@@ -88,7 +88,7 @@ class IdempotencyIntegrationTest {
     }
 
     @Test
-    @DisplayName("멱등성: 동일한 Idempotency-Key로 동시에 여러 번 요청해도 단 1번만 성공하고 나머지는 409를 반환한다.")
+    @DisplayName("멱등성: 동일한 Idempotency-Key로 동시에 여러 번 요청해도 한 번만 충전되고, 나머지는 409나 저장된 응답을 받는다.")
     void depositKrw_Idempotency() throws Exception {
         // given
         String idempotencyKey = UUID.randomUUID().toString();
@@ -127,7 +127,10 @@ class IdempotencyIntegrationTest {
         latch.await();
 
         // then
-        assertThat(successCount.get()).isEqualTo(1); // 오직 1개의 요청만 성공해야 함
+        // 첫 요청이 끝난 뒤에 도착한 요청은 저장된 200 응답을 돌려받으므로 200의 개수는 실행 시점에 따라 달라진다.
+        // 보장해야 하는 것은 모든 요청이 200이나 409를 받고, 충전은 아래처럼 한 번만 일어나는 것이다.
+        assertThat(successCount.get()).isPositive();
+        assertThat(successCount.get() + conflictCount.get()).isEqualTo(threadCount);
         
         // 잔고 검증: 50,000원이 정확히 1번만 충전되어야 함
         Wallet wallet = walletRepository.findKrwWalletByUserId(testUser.getId()).orElseThrow();
