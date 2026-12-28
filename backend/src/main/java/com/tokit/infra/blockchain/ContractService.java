@@ -65,6 +65,11 @@ public class ContractService {
         log.info("Contract Service initialized with owner wallet address: {}", credentials.getAddress());
     }
 
+    /** 온체인 트랜잭션에 서명하는 운영 지갑 주소. 설정된 개인키에서 나온다. */
+    public String getOperatorAddress() {
+        return credentials.getAddress();
+    }
+
     /**
      * STO 토큰증권 배포 후 백엔드 데이터베이스 동기화 및 유효성 검사
      * 실제 블록체인 상의 isWhitelisted(address) 호출

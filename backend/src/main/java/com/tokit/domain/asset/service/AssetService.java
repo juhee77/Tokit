@@ -35,9 +35,6 @@ import java.util.List;
 @Slf4j
 public class AssetService {
 
-    /** 공모 물량을 보유한 배포자 지갑. 청약 배정은 이 지갑에서 투자자에게 강제 이전한다. */
-    private static final String DEPLOYER_ADDRESS = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
-
     private final AssetRepository assetRepository;
     private final UserRepository userRepository;
     private final WalletRepository walletRepository;
@@ -175,7 +172,8 @@ public class AssetService {
                     event.contractAddress(),
                     event.assetSymbol(),
                     "DEFAULT",
-                    DEPLOYER_ADDRESS,
+                    // 공모 물량은 컨트랙트를 배포한 운영 지갑이 보유한다.
+                    contractService.getOperatorAddress(),
                     event.investorWalletAddress(),
                     event.tokenQuantity());
         } catch (RuntimeException e) {

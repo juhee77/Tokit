@@ -173,6 +173,7 @@ class AssetServiceTest {
     void onSubscriptionAllocated_TransfersOnChain() {
         PostCommitEvents.SubscriptionAllocated event = new PostCommitEvents.SubscriptionAllocated(
                 "0x5FbDB2315678afecb367f032d93F642f64180aa3", "TEHERAN-STO", kycUser.getWalletAddress(), new BigDecimal("100.0000"));
+        when(contractService.getOperatorAddress()).thenReturn("0xOPERATOR");
         doThrow(new RuntimeException("rpc down")).when(contractService)
                 .handleTransferByPartition(any(), any(), any(), any(), any(), any());
 
@@ -182,7 +183,7 @@ class AssetServiceTest {
                 eq("0x5FbDB2315678afecb367f032d93F642f64180aa3"), // 종목의 컨트랙트 주소 (#29)
                 eq("TEHERAN-STO"),
                 eq("DEFAULT"),
-                anyString(),
+                eq("0xOPERATOR"), // 고정 주소가 아니라 설정된 운영 지갑에서 배정한다
                 eq(kycUser.getWalletAddress()),
                 eq(new BigDecimal("100.0000"))
         );
