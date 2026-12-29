@@ -16,18 +16,23 @@ const VUS = parseInt(__ENV.VUS || '20');
 const STEADY = __ENV.STEADY || '60s';
 const PRICE = parseInt(__ENV.PRICE || '10000');
 
+// 주문 수를 고정하면 회차마다 같은 양을 처리하므로 개선 전후를 비교할 수 있다. 0이면 시간 기준으로 넣는다.
+const ORDERS = parseInt(__ENV.ORDERS || '0');
+
 export const options = {
-  scenarios: {
-    ramp: {
-      executor: 'ramping-vus',
-      startVUs: 1,
-      stages: [
-        { duration: '10s', target: VUS },
-        { duration: STEADY, target: VUS },
-        { duration: '5s', target: 0 },
-      ],
-    },
-  },
+  scenarios: ORDERS > 0
+    ? { fixed: { executor: 'per-vu-iterations', vus: VUS, iterations: Math.floor(ORDERS / VUS) } }
+    : {
+        ramp: {
+          executor: 'ramping-vus',
+          startVUs: 1,
+          stages: [
+            { duration: '10s', target: VUS },
+            { duration: STEADY, target: VUS },
+            { duration: '5s', target: 0 },
+          ],
+        },
+      },
   // 적재 단계이므로 임계값을 세우지 않는다. 실패 건수는 요약에서 확인한다.
 };
 

@@ -5,23 +5,10 @@ set -e
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OUT="${OUT:-${TMPDIR:-/tmp}/tokit-phase-${CONC:-4}}"
 mkdir -p "$OUT"
-PG="docker exec -i tokit-postgres psql -U tokit -d tokit -q"
-depth(){ curl -s -u tokit:tokit "http://localhost:15672/api/queues/%2F/tokit.order.queue" \
-         | python3 -c "import sys,json;print(json.load(sys.stdin)['messages'])"; }
-stop_app(){ PID=$(lsof -ti :18080 2>/dev/null || true); [ -n "$PID" ] && kill $PID 2>/dev/null || true
-            while lsof -ti :18080 >/dev/null 2>&1; do sleep 1; done; }
-start_app(){ cd "$REPO/backend"
-             PORT=18080 MANAGEMENT_PORT=18081 SPRING_PROFILES_ACTIVE=loadtest \
-               MATCHING_PROFILING_ENABLED=true \
-               SPRING_RABBITMQ_LISTENER_SIMPLE_CONCURRENCY=${CONC:-4} \
-               SPRING_RABBITMQ_LISTENER_SIMPLE_MAX_CONCURRENCY=${CONC:-4} \
-               java -jar build/libs/backend-0.0.1-SNAPSHOT.jar > "$OUT/app.log" 2>&1 &
-             while ! grep -qE "Started TokitApplication|APPLICATION FAILED" "$OUT/app.log" 2>/dev/null; do sleep 2; done
-             grep -q "APPLICATION FAILED" "$OUT/app.log" && { echo "app failed"; exit 1; } || true; }
-
+MATCHING_PROFILING_ENABLED=true
+source "$REPO/backend/loadtest/lib.sh"
 stop_app
-docker exec tokit-rabbitmq rabbitmqctl purge_queue tokit.order.queue >/dev/null 2>&1 || true
-docker exec tokit-rabbitmq rabbitmqctl purge_queue tokit.order.dlq   >/dev/null 2>&1 || true
+purge_queues
 # 처음 띄울 때 Flyway가 스키마를 최신으로 올린다.
 start_app; stop_app
 $PG <<SQL
@@ -33,8 +20,8 @@ DELETE FROM wallets WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'loa
 DELETE FROM wallets WHERE asset_id IN (SELECT id FROM assets WHERE symbol LIKE 'LOADTEST%');
 DELETE FROM users   WHERE email LIKE 'loadtest-%';
 DELETE FROM assets  WHERE symbol LIKE 'LOADTEST%';
-DELETE FROM issuers WHERE biz_reg_no='loadtest-issuer';
-INSERT INTO issuers (company_name, biz_reg_no) VALUES ('LoadTest Issuer','loadtest-issuer');
+INSERT INTO issuers (company_name, biz_reg_no) VALUES ('LoadTest Issuer','loadtest-issuer')
+ON CONFLICT (biz_reg_no) DO NOTHING;
 INSERT INTO assets (issuer_id,name,symbol,total_supply,issue_price,status,contract_address)
 SELECT i.id,'LoadTest','LOADTEST',100000000,10000,'거래중','0xLT1' FROM issuers i WHERE i.biz_reg_no='loadtest-issuer';
 SQL
@@ -61,12 +48,14 @@ echo "seeded: $($PG -At -c "SELECT count(*) FROM wallets w JOIN users u ON u.id=
 T0=$SECONDS
 cd "$REPO/backend/loadtest"
 docker run --rm -i --add-host=host.docker.internal:host-gateway -v "$PWD:/scripts" \
-  -e VUS="${VUS:-20}" -e STEADY="${STEADY:-60s}" \
-  grafana/k6:latest run --summary-trend-stats "avg,p(95)" /scripts/order-matching-mix.js > "$OUT/k6.log" 2>&1 || true
+  -e VUS="${VUS:-20}" -e STEADY="${STEADY:-60s}" -e ORDERS="${ORDERS:-0}" \
+  grafana/k6:latest run --summary-trend-stats "avg,p(95)" /scripts/order-matching-mix.js > "$OUT/k6.log" 2>&1 \
+  || fail "k6 실행에 실패했습니다. 로그: $OUT/k6.log"
 echo "k6 done in $((SECONDS-T0))s, queue=$(depth)"
 # 큐가 빌 때까지 소진 (최대 10분)
 LIMIT=$((SECONDS+600))
-while [ "$(depth)" -gt 0 ] && [ $SECONDS -lt $LIMIT ]; do sleep 5; done
+while [ "$(depth)" -gt 0 ] && [ $SECONDS -lt $LIMIT ]; do sleep 2; done
+[ "$(depth)" -eq 0 ] || fail "큐가 10분 안에 비지 않았습니다(남은 메시지: $(depth)). 이 회차의 측정값은 쓸 수 없습니다."
 sleep 5
 echo "drained at $((SECONDS-T0))s, queue=$(depth)"
 curl -s http://localhost:18081/actuator/prometheus > "$OUT/prometheus.txt"
