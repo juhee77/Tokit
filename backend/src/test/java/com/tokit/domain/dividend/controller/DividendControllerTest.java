@@ -84,6 +84,7 @@ class DividendControllerTest {
 
         // When & Then
         mockMvc.perform(post("/api/admin/dividends")
+                        .header("X-Idempotency-Key", "test-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -103,6 +104,7 @@ class DividendControllerTest {
 
         // When & Then
         mockMvc.perform(post("/api/admin/dividends")
+                        .header("X-Idempotency-Key", "test-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())

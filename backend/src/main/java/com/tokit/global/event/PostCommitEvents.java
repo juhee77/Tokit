@@ -32,6 +32,9 @@ public final class PostCommitEvents {
     /** 신규 주문이 커밋되었다. 커밋 후 매칭 큐로 이벤트를 발행한다. (#19) */
     public record OrderPlaced(OrderEvent orderEvent) {}
 
+    /** 배당이 등록되었다. 커밋 후 지급 배치를 띄운다. */
+    public record DividendRegistered(Long payoutId) {}
+
     /** 해당 종목의 호가창이 바뀌었다. 커밋 후 스냅샷을 다시 읽어 캐시·브로드캐스트한다. */
     public record OrderBookChanged(String symbol) {}
 

@@ -171,6 +171,7 @@ export default function AdminPage() {
       
       const res = await fetchApi<DividendPayoutItem>("/api/admin/dividends", {
         method: "POST",
+        headers: { "X-Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify({
           assetId: parseInt(dividendAssetId),
           totalDividendAmount: amount
