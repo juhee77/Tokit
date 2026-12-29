@@ -16,3 +16,8 @@ tokit:
     secret: ${JWT_SECRET:}
   blockchain:
     private-key: ${BLOCKCHAIN_PRIVATE_KEY:}
+  # 근거 없이 원화와 토큰을 만드는 시연 기능은 운영에서 끈다.
+  demo:
+    signup-grant-enabled: ${DEMO_SIGNUP_GRANT_ENABLED:false}
+  wallet:
+    mock-deposit-enabled: ${MOCK_DEPOSIT_ENABLED:false}

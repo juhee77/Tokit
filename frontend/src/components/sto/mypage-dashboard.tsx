@@ -383,15 +383,18 @@ export function MyPageDashboard() {
 
         {/* Deposit/Withdraw Panel */}
         <div className="lg:col-span-5 bg-card border border-outline-variant rounded p-6 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center gap-2 mb-4">
+          <div className="flex items-center gap-2 mb-2">
             <WalletIcon className="h-5 w-5 text-secondary" />
-            <h3 className="font-semibold text-foreground">예치금 입출금 (원화 KRW)</h3>
+            <h3 className="font-semibold text-foreground">모의 입출금 (원화 KRW)</h3>
           </div>
+          <p className="text-xs text-muted-foreground mb-4">
+            시연용 기능입니다. 실제 입금이나 송금은 일어나지 않습니다. 1회 1,000만 원, 1일 5,000만 원까지 충전할 수 있습니다.
+          </p>
 
           <div className="grid grid-cols-1 gap-4">
             {/* Deposit Form */}
             <form onSubmit={handleDeposit} className="space-y-2">
-              <label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider block">예치금 충전 (입금)</label>
+              <label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider block">모의 충전</label>
               <div className="flex gap-2">
                 <div className="relative flex-1">
                   <input 
@@ -424,7 +427,7 @@ export function MyPageDashboard() {
 
             {/* Withdraw Form */}
             <form onSubmit={handleWithdraw} className="space-y-2">
-              <label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider block">예치금 출금 (출금)</label>
+              <label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider block">모의 출금</label>
               <div className="flex gap-2">
                 <div className="relative flex-1">
                   <input 

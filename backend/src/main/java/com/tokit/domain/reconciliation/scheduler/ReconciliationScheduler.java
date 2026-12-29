@@ -1,5 +1,6 @@
 package com.tokit.domain.reconciliation.scheduler;
 
+import com.tokit.domain.reconciliation.service.KrwLedgerAuditService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.batch.core.Job;
@@ -16,6 +17,17 @@ public class ReconciliationScheduler {
 
     private final JobLauncher jobLauncher;
     private final Job reconciliationJob;
+    private final KrwLedgerAuditService krwLedgerAuditService;
+
+    /** 원화는 온체인에 대응물이 없어 위 대사로 검증되지 않는다. 총량을 원장과 따로 맞춰 본다. */
+    @Scheduled(cron = "0 30 3 * * ?")
+    public void runKrwLedgerAuditScheduled() {
+        try {
+            krwLedgerAuditService.auditAndAlert();
+        } catch (Exception e) {
+            log.error("[Reconciliation Scheduler] CRITICAL: Failed to audit KRW ledger!", e);
+        }
+    }
 
     // 매일 새벽 3시에 배치 실행 (Cron: 0 0 3 * * ?)
     @Scheduled(cron = "0 0 3 * * ?")

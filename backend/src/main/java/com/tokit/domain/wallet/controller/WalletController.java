@@ -44,25 +44,25 @@ public class WalletController {
 
     @PostMapping("/deposit")
     @Idempotent
-    @Operation(summary = "원화(KRW) 예치금 충전", description = "로그인한 사용자의 원화 지갑에 예치금을 충전합니다. (Idempotency 보장)")
+    @Operation(summary = "[모의] 원화(KRW) 예치금 충전", description = "실제 입금 없이 예치금을 늘리는 시연용 API입니다. 1회 1,000만 원, 1일 5,000만 원까지 충전할 수 있으며 모든 충전은 입출금 원장에 남습니다. (Idempotency 보장)")
     public ResponseEntity<ApiResponse<WalletResponse>> depositKrw(
             @RequestHeader("X-Idempotency-Key") String idempotencyKey,
             @AuthenticationPrincipal AuthUser authUser,
             @RequestBody @Valid WalletAmountRequest request
     ) {
-        WalletResponse response = walletService.depositKrw(authUser.id(), request.amount());
+        WalletResponse response = walletService.depositKrw(authUser.id(), request.amount(), idempotencyKey);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
     @PostMapping("/withdraw")
     @Idempotent
-    @Operation(summary = "원화(KRW) 예치금 출금", description = "로그인한 사용자의 원화 지갑에서 예치금을 출금합니다. (Idempotency 보장)")
+    @Operation(summary = "[모의] 원화(KRW) 예치금 출금", description = "실제 송금 없이 예치금을 줄이는 시연용 API입니다. 모든 출금은 입출금 원장에 남습니다. (Idempotency 보장)")
     public ResponseEntity<ApiResponse<WalletResponse>> withdrawKrw(
             @RequestHeader("X-Idempotency-Key") String idempotencyKey,
             @AuthenticationPrincipal AuthUser authUser,
             @RequestBody @Valid WalletAmountRequest request
     ) {
-        WalletResponse response = walletService.withdrawKrw(authUser.id(), request.amount());
+        WalletResponse response = walletService.withdrawKrw(authUser.id(), request.amount(), idempotencyKey);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 }

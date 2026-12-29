@@ -96,6 +96,14 @@ tokit:
     processing-ttl: ${IDEMPOTENCY_PROCESSING_TTL:120s}
     # 완료된 응답을 재요청에 돌려주는 기간.
     completed-ttl: ${IDEMPOTENCY_COMPLETED_TTL:10m}
+  demo:
+    # 가입 시 시연용 예치금 1,000만 원과 대표 종목 토큰을 지급한다. 운영 프로필에서는 끈다.
+    signup-grant-enabled: ${DEMO_SIGNUP_GRANT_ENABLED:true}
+  wallet:
+    # 실제 입금을 확인하지 않는 모의 충전. 운영 프로필에서는 끈다.
+    mock-deposit-enabled: ${MOCK_DEPOSIT_ENABLED:true}
+    deposit-limit-per-transaction: ${DEPOSIT_LIMIT_PER_TRANSACTION:10000000}
+    deposit-limit-per-day: ${DEPOSIT_LIMIT_PER_DAY:50000000}
   fee:
     # 2차 거래 편도 수수료율 (매수/매도 각각 부과). 0.001 = 0.1%
     trading-rate: ${TRADING_FEE_RATE:0.001}

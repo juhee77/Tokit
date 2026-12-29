@@ -27,6 +27,9 @@ class ReconciliationSchedulerTest {
     @Mock
     private Job reconciliationJob;
 
+    @Mock
+    private com.tokit.domain.reconciliation.service.KrwLedgerAuditService krwLedgerAuditService;
+
     @InjectMocks
     private ReconciliationScheduler scheduler;
 

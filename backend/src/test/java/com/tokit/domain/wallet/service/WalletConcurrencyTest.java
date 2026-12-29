@@ -72,7 +72,7 @@ class WalletConcurrencyTest {
         for (int i = 0; i < threadCount; i++) {
             executorService.submit(() -> {
                 try {
-                    walletService.depositKrw(testUser.getId(), depositAmount);
+                    walletService.depositKrw(testUser.getId(), depositAmount, java.util.UUID.randomUUID().toString());
                 } finally {
                     latch.countDown();
                 }
