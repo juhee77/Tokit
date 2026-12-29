@@ -99,10 +99,11 @@ class IssuerControllerTest {
     void getShareholders_Success() throws Exception {
         // Given
         User shareholder = User.builder().name("Juhee").walletAddress("0xSHAREHOLDER").build();
-        Wallet wallet = Wallet.builder().user(shareholder).asset(testAsset).balance(new BigDecimal("100000")).build();
+        Wallet wallet = Wallet.builder().user(shareholder).asset(testAsset)
+                .balance(new BigDecimal("60000")).lockedBalance(new BigDecimal("40000")).build(); // 4만 주는 매도 주문에 묶여 있다
 
         given(assetRepository.findBySymbol("GNPM")).willReturn(Optional.of(testAsset));
-        given(walletRepository.findByAsset_IdAndBalanceGreaterThanOrderByBalanceDesc(eq(1L), any(BigDecimal.class)))
+        given(walletRepository.findHoldersByAssetId(1L))
                 .willReturn(List.of(wallet));
 
         // When & Then
@@ -110,6 +111,7 @@ class IssuerControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value(200))
                 .andExpect(jsonPath("$.data[0].name").value("Juhee"))
+                .andExpect(jsonPath("$.data[0].balance").value(100000))
                 .andExpect(jsonPath("$.data[0].shareRatio").value(10.0));
     }
 
@@ -133,5 +135,19 @@ class IssuerControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value(200))
                 .andExpect(jsonPath("$.data[0].title").value("2026년 3분기 운용 보고서"));
+    }
+
+    @Test
+    @DisplayName("POST /api/issuer/reports: 열면 스크립트가 실행되는 형식은 저장하지 않고 거절한다.")
+    void uploadReport_RejectsActiveContent() throws Exception {
+        given(assetRepository.findById(1L)).willReturn(Optional.of(testAsset));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/issuer/reports")
+                        .file(new org.springframework.mock.web.MockMultipartFile(
+                                "file", "report.html", "text/html", "<script>alert(1)</script>".getBytes()))
+                        .param("assetId", "1").param("title", "보고서").param("issuerId", "1"))
+                .andExpect(status().isBadRequest());
+
+        org.mockito.Mockito.verifyNoInteractions(assetReportRepository);
     }
 }

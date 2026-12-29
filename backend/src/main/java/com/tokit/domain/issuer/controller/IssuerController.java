@@ -7,6 +7,8 @@ import com.tokit.domain.asset.repository.AssetRepository;
 import com.tokit.domain.wallet.entity.Wallet;
 import com.tokit.domain.wallet.repository.WalletRepository;
 import com.tokit.global.dto.ApiResponse;
+import com.tokit.global.exception.BusinessException;
+import com.tokit.global.exception.ErrorCode;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +30,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -43,6 +47,7 @@ public class IssuerController {
     private final AssetReportRepository assetReportRepository;
 
     private static final String UPLOAD_DIR = "uploads";
+    private static final Set<String> ALLOWED_REPORT_EXTENSIONS = Set.of(".pdf", ".docx", ".xlsx", ".hwp", ".hwpx");
 
     // --- DTO Records ---
     public record IssuerAssetResponse(
@@ -127,18 +132,19 @@ public class IssuerController {
             throw new IllegalArgumentException("Unauthorized access to this asset");
         }
 
-        List<Wallet> wallets = walletRepository.findByAsset_IdAndBalanceGreaterThanOrderByBalanceDesc(asset.getId(), BigDecimal.ZERO);
+        List<Wallet> wallets = walletRepository.findHoldersByAssetId(asset.getId());
 
         List<ShareholderDemographics> demographics = wallets.stream().map(wallet -> {
+            BigDecimal holding = wallet.getBalance().add(wallet.getLockedBalance());
             BigDecimal shareRatio = BigDecimal.ZERO;
             if (asset.getTotalSupply().compareTo(BigDecimal.ZERO) > 0) {
-                shareRatio = wallet.getBalance().multiply(BigDecimal.valueOf(100))
+                shareRatio = holding.multiply(BigDecimal.valueOf(100))
                         .divide(asset.getTotalSupply(), 2, RoundingMode.HALF_UP);
             }
             return new ShareholderDemographics(
                     wallet.getUser().getName(),
                     wallet.getUser().getWalletAddress(),
-                    wallet.getBalance(),
+                    holding,
                     shareRatio
             );
         }).collect(Collectors.toList());
@@ -174,6 +180,10 @@ public class IssuerController {
         String extension = originalFilename != null && originalFilename.contains(".")
                 ? originalFilename.substring(originalFilename.lastIndexOf("."))
                 : ".pdf";
+        // 업로드한 파일은 그대로 내려받게 되므로 문서 형식만 받는다. HTML·SVG는 열면 스크립트가 실행된다.
+        if (!ALLOWED_REPORT_EXTENSIONS.contains(extension.toLowerCase(Locale.ROOT))) {
+            throw new BusinessException("PDF, DOCX, XLSX, HWP, HWPX 파일만 업로드할 수 있습니다.", ErrorCode.INVALID_INPUT_VALUE);
+        }
         String savedFilename = UUID.randomUUID().toString() + extension;
         Path targetPath = Paths.get(UPLOAD_DIR).resolve(savedFilename);
 

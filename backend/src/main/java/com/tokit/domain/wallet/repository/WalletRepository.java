@@ -71,7 +71,10 @@ public interface WalletRepository extends JpaRepository<Wallet, Long> {
     @Query("SELECT COUNT(DISTINCT w.user.id) FROM Wallet w WHERE w.asset.id = :assetId AND (w.balance + w.lockedBalance) > 0")
     long countInvestorsByAssetId(@Param("assetId") Long assetId);
 
-    List<Wallet> findByAsset_IdAndBalanceGreaterThanOrderByBalanceDesc(Long assetId, BigDecimal balance);
+    /** 보유량이 많은 주주부터. 매도 주문에 묶인 수량도 체결 전까지는 그 주주의 보유분이다. */
+    @Query("SELECT w FROM Wallet w JOIN FETCH w.user WHERE w.asset.id = :assetId "
+            + "AND (w.balance + w.lockedBalance) > 0 ORDER BY (w.balance + w.lockedBalance) DESC")
+    List<Wallet> findHoldersByAssetId(@Param("assetId") Long assetId);
 
     @Query("SELECT w.asset.id, COALESCE(SUM(w.balance + w.lockedBalance), 0) FROM Wallet w WHERE w.asset IS NOT NULL GROUP BY w.asset.id")
     List<Object[]> sumBalancesGroupByAssetId();
