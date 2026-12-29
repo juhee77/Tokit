@@ -20,38 +20,40 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     List<Order> findByTypeAndStatusIn(OrderType type, List<OrderStatus> statuses);
     List<Order> findByUser_IdAndTypeAndStatusIn(Long userId, OrderType type, List<OrderStatus> statuses);
 
-    @Query("select o from Order o join fetch o.asset where o.id = :id")
+    @Query("select o from Order o join fetch o.asset join fetch o.user where o.id = :id")
     Optional<Order> findByIdWithAsset(@Param("id") Long id);
 
     /**
-     * 매칭 대상(체결 가능한 반대 방향 주문)만 골라 우선순위 순으로 가져온다.
+     * 매수 주문과 체결 가능한 매도 주문을 가격-시간 우선순위(싼 호가, 먼저 온 주문)로 조회한다.
      *
-     * <p>이전에는 종목의 활성 주문을 전부 읽어 애플리케이션에서 방향·가격을 걸렀다.
-     * 체결되지 않고 남은 주문이 쌓일수록 주문 1건의 비용이 함께 늘어나, 호가창이 커지면
-     * 매칭 처리량이 그대로 떨어졌다. 방향·가격 조건과 가격-시간 우선 정렬을 DB로 내려
-     * 읽는 행 수를 실제 체결 후보로 제한한다.
-     *
-     * <p>정렬은 매칭 엔진이 사용하는 가격-시간 우선순위와 동일하다. 매수는 싼 매도호가부터,
-     * 매도는 비싼 매수호가부터 채운다.
+     * <p>방향을 파라미터로 받아 CASE로 정렬하면 정렬 키가 식이 되어 인덱스 순서를 쓸 수 없고, LIMIT이
+     * 있어도 교차하는 활성 주문을 모두 읽어 정렬한다. 방향마다 쿼리를 나누고 방향과 상태를 상수로 적어
+     * 부분 인덱스({@code idx_orders_active_sell/buy})를 앞에서부터 LIMIT만큼만 읽게 한다.
      */
     @Query("""
             select o from Order o
-            where o.asset.symbol = :symbol
-              and o.type = :oppositeType
-              and o.status in :statuses
-              and (:oppositeType = com.tokit.domain.order.entity.OrderType.SELL
-                     and o.price <= :price
-                   or :oppositeType = com.tokit.domain.order.entity.OrderType.BUY
-                     and o.price >= :price)
-            order by case when :oppositeType = com.tokit.domain.order.entity.OrderType.SELL
-                          then o.price else -o.price end asc,
-                     o.createdAt asc
+            where o.asset.id = :assetId
+              and o.type = com.tokit.domain.order.entity.OrderType.SELL
+              and o.status in (com.tokit.domain.order.entity.OrderStatus.OPEN,
+                               com.tokit.domain.order.entity.OrderStatus.PARTIAL)
+              and o.price <= :price
+            order by o.price asc, o.createdAt asc
             """)
-    List<Order> findMatchableOrders(@Param("symbol") String symbol,
-                                    @Param("oppositeType") OrderType oppositeType,
-                                    @Param("price") BigDecimal price,
-                                    @Param("statuses") List<OrderStatus> statuses,
-                                    Pageable pageable);
+    List<Order> findSellOrdersMatchableAt(@Param("assetId") Long assetId, @Param("price") BigDecimal price,
+                                          Pageable pageable);
+
+    /** 매도 주문과 체결 가능한 매수 주문을 비싼 호가, 먼저 온 주문 순서로 조회한다. */
+    @Query("""
+            select o from Order o
+            where o.asset.id = :assetId
+              and o.type = com.tokit.domain.order.entity.OrderType.BUY
+              and o.status in (com.tokit.domain.order.entity.OrderStatus.OPEN,
+                               com.tokit.domain.order.entity.OrderStatus.PARTIAL)
+              and o.price >= :price
+            order by o.price desc, o.createdAt asc
+            """)
+    List<Order> findBuyOrdersMatchableAt(@Param("assetId") Long assetId, @Param("price") BigDecimal price,
+                                         Pageable pageable);
 
     /**
      * 호가창 한쪽(매수 또는 매도)을 가격대별로 집계한다.

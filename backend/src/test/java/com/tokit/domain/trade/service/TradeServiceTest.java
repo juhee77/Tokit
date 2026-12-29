@@ -1,5 +1,6 @@
 package com.tokit.domain.trade.service;
 
+import java.util.List;
 import com.tokit.domain.asset.entity.Asset;
 import com.tokit.domain.asset.repository.AssetRepository;
 import com.tokit.domain.order.entity.Order;
@@ -47,12 +48,6 @@ class TradeServiceTest {
 
     @Mock
     private TradeRepository tradeRepository;
-
-    @Mock
-    private OrderRepository orderRepository;
-
-    @Mock
-    private AssetRepository assetRepository;
 
     @Mock
     private WalletRepository walletRepository;
@@ -168,6 +163,10 @@ class TradeServiceTest {
         setField(sellerAssetWallet, "id", 2001L);
     }
 
+    private SettlementWallets wallets() {
+        return new SettlementWallets(List.of(buyerKrwWallet, sellerKrwWallet), List.of(buyerAssetWallet, sellerAssetWallet));
+    }
+
     @Test
     @DisplayName("saveTrade: 10,000원에 5주(5만 원) 체결 시 매수자/매도자 원화 및 토큰 잔액이 동시 정산된다.")
     void saveTrade_SettlesKrwAndTokens() throws Exception {
@@ -185,17 +184,10 @@ class TradeServiceTest {
                 .build();
         setField(mockTrade, "id", 999L);
 
-        when(orderRepository.findById(100L)).thenReturn(Optional.of(buyOrder));
-        when(orderRepository.findById(200L)).thenReturn(Optional.of(sellOrder));
-        when(assetRepository.findBySymbol("GWANGHWAMUN-STO")).thenReturn(Optional.of(testAsset));
-        when(walletRepository.findKrwWalletByUserIdWithPessimisticLock(1L)).thenReturn(Optional.of(buyerKrwWallet));
-        when(walletRepository.findKrwWalletByUserIdWithPessimisticLock(2L)).thenReturn(Optional.of(sellerKrwWallet));
-        when(walletRepository.findAssetWalletByUserIdAndAssetIdWithPessimisticLock(1L, 10L)).thenReturn(Optional.of(buyerAssetWallet));
-        when(walletRepository.findAssetWalletByUserIdAndAssetIdWithPessimisticLock(2L, 10L)).thenReturn(Optional.of(sellerAssetWallet));
         when(tradeRepository.save(any(Trade.class))).thenReturn(mockTrade);
 
         // When
-        Trade result = tradeService.saveTrade(100L, 200L, "GWANGHWAMUN-STO", tradePrice, tradeQty, BigDecimal.ZERO);
+        Trade result = tradeService.saveTrade(buyOrder, sellOrder, tradePrice, tradeQty, BigDecimal.ZERO, wallets());
 
         // Then
         // 1. 매수자: 홀딩 원화 차감 (50,050 -> 0원)
@@ -245,17 +237,10 @@ class TradeServiceTest {
                 .build();
         setField(mockTrade, "id", 998L);
 
-        when(orderRepository.findById(102L)).thenReturn(Optional.of(highPriceBuyOrder));
-        when(orderRepository.findById(200L)).thenReturn(Optional.of(sellOrder));
-        when(assetRepository.findBySymbol("GWANGHWAMUN-STO")).thenReturn(Optional.of(testAsset));
-        when(walletRepository.findKrwWalletByUserIdWithPessimisticLock(1L)).thenReturn(Optional.of(buyerKrwWallet));
-        when(walletRepository.findKrwWalletByUserIdWithPessimisticLock(2L)).thenReturn(Optional.of(sellerKrwWallet));
-        when(walletRepository.findAssetWalletByUserIdAndAssetIdWithPessimisticLock(1L, 10L)).thenReturn(Optional.of(buyerAssetWallet));
-        when(walletRepository.findAssetWalletByUserIdAndAssetIdWithPessimisticLock(2L, 10L)).thenReturn(Optional.of(sellerAssetWallet));
         when(tradeRepository.save(any(Trade.class))).thenReturn(mockTrade);
 
         // When
-        tradeService.saveTrade(102L, 200L, "GWANGHWAMUN-STO", tradePrice, tradeQty, BigDecimal.ZERO);
+        tradeService.saveTrade(highPriceBuyOrder, sellOrder, tradePrice, tradeQty, BigDecimal.ZERO, wallets());
 
         // Then
         // 실제 소요 비용: 50,000 + 수수료 50 = 50,050원
@@ -284,13 +269,6 @@ class TradeServiceTest {
         BigDecimal tradePrice = new BigDecimal("500");
         BigDecimal oneShare = BigDecimal.ONE;
 
-        when(orderRepository.findById(103L)).thenReturn(Optional.of(smallBuyOrder));
-        when(orderRepository.findById(200L)).thenReturn(Optional.of(sellOrder));
-        when(assetRepository.findBySymbol("GWANGHWAMUN-STO")).thenReturn(Optional.of(testAsset));
-        when(walletRepository.findKrwWalletByUserIdWithPessimisticLock(1L)).thenReturn(Optional.of(buyerKrwWallet));
-        when(walletRepository.findKrwWalletByUserIdWithPessimisticLock(2L)).thenReturn(Optional.of(sellerKrwWallet));
-        when(walletRepository.findAssetWalletByUserIdAndAssetIdWithPessimisticLock(1L, 10L)).thenReturn(Optional.of(buyerAssetWallet));
-        when(walletRepository.findAssetWalletByUserIdAndAssetIdWithPessimisticLock(2L, 10L)).thenReturn(Optional.of(sellerAssetWallet));
         when(tradeRepository.save(any(Trade.class))).thenAnswer(invocation -> {
             Trade trade = invocation.getArgument(0);
             setField(trade, "id", 997L);
@@ -298,8 +276,8 @@ class TradeServiceTest {
         });
 
         // When: 1주씩 두 번 체결 (잔량 2 -> 1 -> 0)
-        tradeService.saveTrade(103L, 200L, "GWANGHWAMUN-STO", tradePrice, oneShare, BigDecimal.ONE);
-        tradeService.saveTrade(103L, 200L, "GWANGHWAMUN-STO", tradePrice, oneShare, BigDecimal.ZERO);
+        tradeService.saveTrade(smallBuyOrder, sellOrder, tradePrice, oneShare, BigDecimal.ONE, wallets());
+        tradeService.saveTrade(smallBuyOrder, sellOrder, tradePrice, oneShare, BigDecimal.ZERO, wallets());
 
         // Then: 실제 비용은 500 + 500 (수수료는 각각 절사되어 0원), 남은 1원은 가용 잔고로 환급된다.
         assertThat(buyerKrwWallet.getLockedBalance()).isEqualByComparingTo("0");

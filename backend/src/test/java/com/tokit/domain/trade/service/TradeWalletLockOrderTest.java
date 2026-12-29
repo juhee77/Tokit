@@ -1,5 +1,6 @@
 package com.tokit.domain.trade.service;
 
+import org.springframework.transaction.support.TransactionTemplate;
 import com.tokit.domain.asset.entity.Asset;
 import com.tokit.domain.asset.repository.AssetRepository;
 import com.tokit.domain.fee.repository.TradeFeeRepository;
@@ -66,6 +67,7 @@ class TradeWalletLockOrderTest {
     private static final BigDecimal PLENTY = BigDecimal.valueOf(1_000_000);
 
     @Autowired private TradeService tradeService;
+    @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private UserRepository userRepository;
     @Autowired private WalletRepository walletRepository;
     @Autowired private AssetRepository assetRepository;
@@ -128,9 +130,9 @@ class TradeWalletLockOrderTest {
             CountDownLatch done = new CountDownLatch(2);
 
             pool.submit(() -> settle(start, done, failures,
-                    xBuyByA.getId(), xSellByB.getId(), assetX.getSymbol()));
+                    xBuyByA, xSellByB));
             pool.submit(() -> settle(start, done, failures,
-                    yBuyByB.getId(), ySellByA.getId(), assetY.getSymbol()));
+                    yBuyByB, ySellByA));
 
             start.countDown();   // 두 체결을 같은 순간에 출발시킨다.
             assertThat(done.await(30, TimeUnit.SECONDS)).isTrue();
@@ -149,10 +151,13 @@ class TradeWalletLockOrderTest {
     }
 
     private void settle(CountDownLatch start, CountDownLatch done, ConcurrentLinkedQueue<Exception> failures,
-                        Long buyOrderId, Long sellOrderId, String symbol) {
+                        Order buyOrder, Order sellOrder) {
         try {
             start.await();
-            tradeService.saveTrade(buyOrderId, sellOrderId, symbol, PRICE, QTY, BigDecimal.ZERO);
+            transactionTemplate.executeWithoutResult(status -> tradeService.saveTrade(
+                    buyOrder, sellOrder, PRICE, QTY, BigDecimal.ZERO,
+                    tradeService.lockWalletsForSettlement(
+                            List.of(buyOrder.getUserId(), sellOrder.getUserId()), buyOrder.getAsset().getId())));
         } catch (Exception e) {
             failures.add(e);
         } finally {

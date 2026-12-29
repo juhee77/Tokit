@@ -42,13 +42,11 @@ public class MatchingPhaseProfiler {
         CANDIDATE_QUERY,
         /** 매칭 엔진. 순수 계산이라 DB가 끼지 않는다. */
         MATCH_ENGINE,
-        /** 체결 1건의 정산 전체({@code TradeService#saveTrade}). */
+        /** 지갑 락 획득과 체결별 정산({@code TradeService#saveTrade}). */
         SETTLEMENT,
-        /** 정산 중 주문·종목 조회. 영속성 컨텍스트에 이미 있으면 거의 0이어야 한다. */
-        SETTLE_ENTITY_LOAD,
-        /** 정산 중 원화 지갑 비관적 락 2건. */
+        /** 정산 전 참여자 전원의 원화 지갑 비관적 락. */
         SETTLE_KRW_WALLET_LOCK,
-        /** 정산 중 토큰 지갑 비관적 락 2건. */
+        /** 정산 전 참여자 전원의 토큰 지갑 비관적 락. */
         SETTLE_ASSET_WALLET_LOCK,
         /** 정산 중 trades insert. */
         SETTLE_TRADE_INSERT,

@@ -5,12 +5,9 @@ import com.tokit.domain.trade.entity.Trade;
 import com.tokit.domain.trade.repository.TradeRepository;
 import com.tokit.domain.trade.dto.CandleResponse;
 import com.tokit.domain.order.entity.Order;
-import com.tokit.domain.order.repository.OrderRepository;
 import com.tokit.domain.asset.entity.Asset;
-import com.tokit.domain.asset.repository.AssetRepository;
 import com.tokit.domain.wallet.entity.Wallet;
 import com.tokit.domain.wallet.repository.WalletRepository;
-import com.tokit.domain.wallet.service.WalletLockOrder;
 import com.tokit.domain.fee.entity.TradeFee;
 import com.tokit.domain.fee.repository.TradeFeeRepository;
 import com.tokit.domain.fee.service.FeePolicy;
@@ -46,8 +43,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class TradeService {
 
     private final TradeRepository tradeRepository;
-    private final OrderRepository orderRepository;
-    private final AssetRepository assetRepository;
     private final WalletRepository walletRepository;
     private final OrderEventPublisher orderEventPublisher;
     private final TradingMetrics tradingMetrics;
@@ -63,30 +58,29 @@ public class TradeService {
      * <p>{@link #saveTrade}는 체결 한 건 안에서만 락 순서를 지킨다. 주문 하나가 메이커 여럿과
      * 체결되면 체결마다 새 지갑을 잡으므로 트랜잭션 전체로는 순서가 섞이고, 같은 사용자들이
      * 참여한 다른 종목의 매칭과 교착한다. 참여자 전원의 원화 지갑을 userId 순으로, 그다음
-     * 자산 지갑을 userId 순으로 먼저 잡으면 이후의 락 조회는 이미 쥔 락을 다시 얻는 것뿐이다.
+     * 자산 지갑을 userId 순으로 먼저 잡고, 정산은 여기서 돌려준 지갑만 쓴다.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void lockWalletsForSettlement(Collection<Long> userIds, Long assetId) {
+    public SettlementWallets lockWalletsForSettlement(Collection<Long> userIds, Long assetId) {
         long krwLockStarted = profiler.tick();
-        walletRepository.lockKrwWalletsInUserIdOrder(userIds);
+        List<Wallet> krwWallets = walletRepository.lockKrwWalletsInUserIdOrder(userIds);
         profiler.record(Phase.SETTLE_KRW_WALLET_LOCK, krwLockStarted);
 
         long assetLockStarted = profiler.tick();
-        walletRepository.lockAssetWalletsInUserIdOrder(userIds, assetId);
+        List<Wallet> assetWallets = walletRepository.lockAssetWalletsInUserIdOrder(userIds, assetId);
         profiler.record(Phase.SETTLE_ASSET_WALLET_LOCK, assetLockStarted);
+        return new SettlementWallets(krwWallets, assetWallets);
     }
 
-    @Transactional
-    public Trade saveTrade(Long buyOrderId, Long sellOrderId, String assetSymbol, BigDecimal price, BigDecimal quantity,
-                           BigDecimal buyerRemainAfter) {
-        long entityLoadStarted = profiler.tick();
-        Order buyOrder = orderRepository.findById(buyOrderId)
-                .orElseThrow(() -> new IllegalArgumentException("Buy order not found: " + buyOrderId));
-        Order sellOrder = orderRepository.findById(sellOrderId)
-                .orElseThrow(() -> new IllegalArgumentException("Sell order not found: " + sellOrderId));
-        Asset asset = assetRepository.findBySymbol(assetSymbol)
-                .orElseThrow(() -> new IllegalArgumentException("Asset not found with symbol: " + assetSymbol));
-        profiler.record(Phase.SETTLE_ENTITY_LOAD, entityLoadStarted);
+    /**
+     * 체결 한 건을 정산한다. 주문과 지갑은 매칭이 이미 읽고 잠근 것을 그대로 받는다. 종목 락을 쥔 채
+     * 체결마다 같은 행을 다시 조회하면, 조회 비용에 더해 매번 쌓인 변경을 flush하게 된다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Trade saveTrade(Order buyOrder, Order sellOrder, BigDecimal price, BigDecimal quantity,
+                           BigDecimal buyerRemainAfter, SettlementWallets wallets) {
+        Asset asset = buyOrder.getAsset();
+        String assetSymbol = asset.getSymbol();
 
         Trade trade = Trade.builder()
                 .buyOrder(buyOrder)
@@ -104,19 +98,9 @@ public class TradeService {
         Long buyerId = buyOrder.getUser().getId();
         Long sellerId = sellOrder.getUser().getId();
 
-        // 2. 매수자(Buyer)와 매도자(Seller)의 원화(KRW) 지갑 비관적 락 조회 및 업데이트
-        //    매수자/매도자 순서가 아니라 userId 오름차순으로 잡는다. 서로 다른 종목의 체결은
-        //    병렬로 진행되므로, 역할 순서로 잡으면 A↔B가 반대 방향으로 동시에 체결될 때 교착이 생긴다.
-        //    락 조회 전에 Hibernate가 보류된 변경을 flush하므로, 이 구간에는 직전까지 쌓인
-        //    UPDATE를 내보내는 비용도 섞여 들어온다.
-        long krwLockStarted = profiler.tick();
-        WalletLockOrder.Locked<Wallet> krwWallets = WalletLockOrder.inUserIdOrder(buyerId, sellerId,
-                userId -> walletRepository.findKrwWalletByUserIdWithPessimisticLock(userId)
-                        .orElseThrow(() -> new IllegalArgumentException(
-                                (userId.equals(buyerId) ? "Buyer" : "Seller") + " KRW wallet not found")));
-        profiler.record(Phase.SETTLE_KRW_WALLET_LOCK, krwLockStarted);
-        Wallet buyerKrwWallet = krwWallets.first();
-        Wallet sellerKrwWallet = krwWallets.second();
+        // 2. 원화 지갑 정산
+        Wallet buyerKrwWallet = wallets.krwOf(buyerId);
+        Wallet sellerKrwWallet = wallets.krwOf(sellerId);
 
         // 매수자: 주문 시 지정가 기준으로 홀딩한 금액에서 이번 체결분을 풀고, 실제 비용과의 차액은 환급한다.
         // 메이커 호가가 지정가보다 낮으면 체결가 차액과 수수료 차액이 남는다.
@@ -131,24 +115,14 @@ public class TradeService {
                 sellerKrwWallet.getBalance().add(totalAmount).subtract(fee),
                 sellerKrwWallet.getLockedBalance());
 
-        // 3. 매수자(Buyer)와 매도자(Seller)의 토큰(Asset) 지갑 비관적 락 조회 및 업데이트
-        //    KRW 지갑과 같은 규칙(userId 오름차순)으로 잡는다.
-        //    매수자는 지갑이 없을 수 있으므로 없으면 새로 생성한다.
-        long assetLockStarted = profiler.tick();
-        WalletLockOrder.Locked<Wallet> assetWallets = WalletLockOrder.inUserIdOrder(buyerId, sellerId,
-                userId -> userId.equals(buyerId)
-                        ? walletRepository.findAssetWalletByUserIdAndAssetIdWithPessimisticLock(userId, asset.getId())
-                                .orElseGet(() -> walletRepository.save(Wallet.builder()
-                                        .user(buyOrder.getUser())
-                                        .asset(asset)
-                                        .balance(BigDecimal.ZERO)
-                                        .lockedBalance(BigDecimal.ZERO)
-                                        .build()))
-                        : walletRepository.findAssetWalletByUserIdAndAssetIdWithPessimisticLock(userId, asset.getId())
-                                .orElseThrow(() -> new IllegalArgumentException("Seller Asset wallet not found")));
-        profiler.record(Phase.SETTLE_ASSET_WALLET_LOCK, assetLockStarted);
-        Wallet buyerAssetWallet = assetWallets.first();
-        Wallet sellerAssetWallet = assetWallets.second();
+        // 3. 토큰 지갑 정산
+        Wallet sellerAssetWallet = wallets.assetOf(sellerId);
+        Wallet buyerAssetWallet = wallets.assetOfOrCreate(buyerId, () -> walletRepository.save(Wallet.builder()
+                .user(buyOrder.getUser())
+                .asset(asset)
+                .balance(BigDecimal.ZERO)
+                .lockedBalance(BigDecimal.ZERO)
+                .build()));
 
         // 매도자: 홀딩된 토큰 수량 차감
         sellerAssetWallet.updateBalance(sellerAssetWallet.getBalance(), sellerAssetWallet.getLockedBalance().subtract(quantity));

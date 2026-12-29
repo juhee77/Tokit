@@ -24,7 +24,7 @@ print(f"락 보유 구간 기준 이론 상한: {matchings / held:.1f} 건/s\n")
 
 order = ['ORDER_RELOAD', 'CANDIDATE_QUERY', 'MATCH_ENGINE', 'SETTLEMENT', 'ORDER_BOOK_DELTA',
          'ORDER_SAVE', 'FLUSH', 'COMMIT']
-sub = ['SETTLE_ENTITY_LOAD', 'SETTLE_KRW_WALLET_LOCK', 'SETTLE_ASSET_WALLET_LOCK',
+sub = ['SETTLE_KRW_WALLET_LOCK', 'SETTLE_ASSET_WALLET_LOCK',
        'SETTLE_TRADE_INSERT', 'SETTLE_FEE_LEDGER']
 # 백분위는 시간 창이 지나면 감쇠하므로(소진이 끝난 뒤 수집하면 0이 된다) 합계와 횟수만 쓴다.
 print(f"{'구간':<26}{'호출':>8}{'매칭당 ms':>11}{'보유 대비':>10}")
