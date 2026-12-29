@@ -1,5 +1,6 @@
 package com.tokit.global.initializer;
 
+import org.springframework.context.annotation.Profile;
 import com.tokit.domain.asset.entity.Asset;
 import com.tokit.domain.asset.repository.AssetRepository;
 import com.tokit.domain.issuer.entity.Issuer;
@@ -24,7 +25,9 @@ import java.util.List;
 import java.util.Random;
 import java.util.regex.Pattern;
 
+/** 로컬·데모 시드. 공개된 비밀번호로 계정을 만들므로 운영 프로필에서는 등록하지 않는다. */
 @Component
+@Profile("!prod")
 @RequiredArgsConstructor
 @Slf4j
 public class BlockchainInitializer implements CommandLineRunner {

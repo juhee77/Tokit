@@ -4,6 +4,8 @@
 # 모두 비워 환경 변수로만 주입받게 하고, SecretsGuard가 누락·기본값·공개 키를 기동 시점에 거부한다.
 # 필요한 환경 변수는 docs/production_env.md에 정리되어 있다.
 spring:
+  jpa:
+    show-sql: false
   datasource:
     password: ${DB_PASSWORD:}
   flyway:
@@ -11,7 +13,15 @@ spring:
   rabbitmq:
     password: ${RABBITMQ_PASSWORD:}
 
+logging:
+  level:
+    com.tokit: INFO
+    org.hibernate.SQL: WARN
+
 tokit:
+  kyc:
+    # 스텁은 신원을 확인하지 않고 승인한다. 시연 환경에서만 명시적으로 켠다.
+    allow-stub: ${KYC_ALLOW_STUB:false}
   jwt:
     secret: ${JWT_SECRET:}
   blockchain:

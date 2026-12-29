@@ -1,5 +1,6 @@
 package com.tokit.global.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import com.tokit.domain.kyc.provider.KycVerificationProvider;
 import com.tokit.domain.kyc.provider.StubKycVerificationProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -20,7 +21,13 @@ public class KycProviderConfig {
 
     @Bean
     @ConditionalOnMissingBean(KycVerificationProvider.class)
-    public KycVerificationProvider stubKycVerificationProvider() {
+    public KycVerificationProvider stubKycVerificationProvider(
+            @Value("${tokit.kyc.allow-stub:true}") boolean allowStub) {
+        if (!allowStub) {
+            throw new IllegalStateException(
+                    "실명확인 제공자가 등록되지 않았습니다. 스텁은 신원을 확인하지 않고 승인하므로 이 환경에서 쓸 수 없습니다. "
+                            + "시연 환경이라면 KYC_ALLOW_STUB=true로 명시하세요.");
+        }
         return new StubKycVerificationProvider();
     }
 }
