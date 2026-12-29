@@ -51,6 +51,37 @@ const intervals = [
   { label: "1달", value: "30d" },
 ]
 
+// Custom tool-tip component
+function CandleTooltip({ active, payload }: { active?: boolean; payload?: { payload: CandleData }[] }) {
+  if (active && payload && payload.length) {
+    const data: CandleData = payload[0].payload
+    return (
+      <div className="bg-card/95 border border-outline-variant rounded p-3 text-xs shadow-lg space-y-1 backdrop-blur font-mono text-foreground">
+        <p className="text-muted-foreground font-semibold border-b border-outline-variant/60 pb-1 mb-1">{data.fullTime}</p>
+        <div className="grid grid-cols-2 gap-x-3 text-left">
+          <span>시가 (Open):</span>
+          <span className="text-right font-bold">{data.open.toLocaleString()}원</span>
+          <span>고가 (High):</span>
+          <span className="text-right font-bold text-gain">{data.high.toLocaleString()}원</span>
+          <span>저가 (Low):</span>
+          <span className="text-right font-bold text-loss">{data.low.toLocaleString()}원</span>
+          <span>종가 (Close):</span>
+          <span className="text-right font-bold">{data.close.toLocaleString()}원</span>
+          <span>거래량 (Vol):</span>
+          <span className="text-right font-bold text-secondary">{data.volume.toLocaleString()}</span>
+        </div>
+      </div>
+    )
+  }
+  return null
+}
+
+// 0 이상 1 미만의 재현 가능한 값. 렌더링 중에 Math.random을 쓰면 다시 그릴 때마다 차트가 바뀐다.
+function seededRandom(seed: number) {
+  const x = Math.sin(seed * 12.9898) * 43758.5453
+  return x - Math.floor(x)
+}
+
 export function CandlestickChart({ symbol, currentPrice }: CandlestickChartProps) {
   const [dbCandles, setDbCandles] = useState<ApiCandle[]>([])
   const [loading, setLoading] = useState(true)
@@ -148,12 +179,12 @@ export function CandlestickChart({ symbol, currentPrice }: CandlestickChartProps
       const time = new Date(now.getTime() - i * stepMs)
       const dateStr = time.toISOString().split(".")[0] // YYYY-MM-DDTHH:mm:ss
 
-      const change = (Math.random() - 0.48) * (price * 0.012)
+      const change = (seededRandom(i * 4 + 0) - 0.48) * (price * 0.012)
       const open = price
       const close = price + change
-      const high = Math.max(open, close) + Math.random() * (price * 0.005)
-      const low = Math.min(open, close) - Math.random() * (price * 0.005)
-      const volume = Math.floor(Math.random() * 800) + 100
+      const high = Math.max(open, close) + seededRandom(i * 4 + 1) * (price * 0.005)
+      const low = Math.min(open, close) - seededRandom(i * 4 + 2) * (price * 0.005)
+      const volume = Math.floor(seededRandom(i * 4 + 3) * 800) + 100
 
       history.push({
         time: dateStr,
@@ -294,31 +325,6 @@ export function CandlestickChart({ symbol, currentPrice }: CandlestickChartProps
       })
   }, [aggregatedDbCandles, mockHistory, realtimeCandles, selectedInterval])
 
-  // Custom tool-tip component
-  const CustomTooltip = ({ active, payload }: any) => {
-    if (active && payload && payload.length) {
-      const data: CandleData = payload[0].payload
-      return (
-        <div className="bg-card/95 border border-outline-variant rounded p-3 text-xs shadow-lg space-y-1 backdrop-blur font-mono text-foreground">
-          <p className="text-muted-foreground font-semibold border-b border-outline-variant/60 pb-1 mb-1">{data.fullTime}</p>
-          <div className="grid grid-cols-2 gap-x-3 text-left">
-            <span>시가 (Open):</span>
-            <span className="text-right font-bold">{data.open.toLocaleString()}원</span>
-            <span>고가 (High):</span>
-            <span className="text-right font-bold text-gain">{data.high.toLocaleString()}원</span>
-            <span>저가 (Low):</span>
-            <span className="text-right font-bold text-loss">{data.low.toLocaleString()}원</span>
-            <span>종가 (Close):</span>
-            <span className="text-right font-bold">{data.close.toLocaleString()}원</span>
-            <span>거래량 (Vol):</span>
-            <span className="text-right font-bold text-secondary">{data.volume.toLocaleString()}</span>
-          </div>
-        </div>
-      )
-    }
-    return null
-  }
-
   // Calculate scaling domain for Y Axis
   const yDomain = useMemo(() => {
     if (chartData.length === 0) return ["auto", "auto"]
@@ -346,6 +352,9 @@ export function CandlestickChart({ symbol, currentPrice }: CandlestickChartProps
         <div className="flex items-center gap-2">
           <BarChart2 className="w-5 h-5 text-secondary" />
           <h3 className="font-semibold text-foreground">실시간 시세 차트 ({selectedIntervalLabel})</h3>
+          {aggregatedDbCandles.length < 5 && (
+            <span className="text-xs text-muted-foreground">체결 내역이 적어 예시 데이터를 함께 표시합니다.</span>
+          )}
         </div>
         
         <div className="flex items-center gap-3">
@@ -401,7 +410,7 @@ export function CandlestickChart({ symbol, currentPrice }: CandlestickChartProps
               tickFormatter={(val) => val.toLocaleString()}
               orientation="right"
             />
-            <Tooltip content={<CustomTooltip />} cursor={{ fill: "rgba(100, 100, 100, 0.05)" }} />
+            <Tooltip content={<CandleTooltip />} cursor={{ fill: "rgba(100, 100, 100, 0.05)" }} />
             
             {/* 1. Wick Bar (thin line from low to high) */}
             <Bar dataKey="wick" barSize={1.5} tooltipType="none">

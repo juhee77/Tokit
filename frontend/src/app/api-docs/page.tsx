@@ -347,7 +347,7 @@ export default function ApiDocsPage() {
               <div className="space-y-2 text-xs text-muted-foreground leading-relaxed bg-surface-container/60 p-4 border border-outline-variant rounded">
                 <p className="font-bold text-foreground mb-1">💡 백엔드 분산락 동작 원리</p>
                 1. 클라이언트가 고유 UUID 키를 담아 요청을 전송합니다.<br />
-                2. Redis의 `SETNX {"{key}"} "PROCESSING" EX 120`을 실행하여 2분간 락을 선점합니다.<br />
+                2. Redis의 `SETNX {"{key}"} &quot;PROCESSING&quot; EX 120`을 실행하여 2분간 락을 선점합니다.<br />
                 3. 처리 완료 후 결과가 성공적이면 원장 캐시에 결과를 업데이트하며, 기존에 존재하던 키로 중복 재전송할 경우 저장해 두었던 동일 성공 응답을 즉시 복사 리턴(Idempotent return)합니다.
               </div>
             </div>

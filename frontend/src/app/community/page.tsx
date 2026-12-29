@@ -56,15 +56,6 @@ export default function CommunityPage() {
   const authUser = useAuthStore((s) => s.user)
   const currentUserId = authUser?.userId ?? 0
 
-  useEffect(() => {
-    loadAssets()
-    loadPosts()
-  }, [])
-
-  useEffect(() => {
-    loadPosts()
-  }, [selectedAssetId, activeTab])
-
   const loadAssets = async () => {
     try {
       const data = await fetchApi<Asset[]>('/api/assets')
@@ -100,6 +91,15 @@ export default function CommunityPage() {
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    loadAssets()
+    loadPosts()
+  }, [])
+
+  useEffect(() => {
+    loadPosts()
+  }, [selectedAssetId, activeTab])
 
   const filteredPostsBySearch = posts.filter(post => 
     post.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
