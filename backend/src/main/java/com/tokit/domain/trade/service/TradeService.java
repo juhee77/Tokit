@@ -33,6 +33,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -56,7 +57,24 @@ public class TradeService {
     private final TradeStreamBroadcaster tradeStreamBroadcaster;
     private final MatchingPhaseProfiler profiler;
     
-    // 심볼별 SSE Emitter 리스트 관리
+    /**
+     * 매칭 한 번에 참여하는 모든 지갑을 정산 전에 미리 잠근다.
+     *
+     * <p>{@link #saveTrade}는 체결 한 건 안에서만 락 순서를 지킨다. 주문 하나가 메이커 여럿과
+     * 체결되면 체결마다 새 지갑을 잡으므로 트랜잭션 전체로는 순서가 섞이고, 같은 사용자들이
+     * 참여한 다른 종목의 매칭과 교착한다. 참여자 전원의 원화 지갑을 userId 순으로, 그다음
+     * 자산 지갑을 userId 순으로 먼저 잡으면 이후의 락 조회는 이미 쥔 락을 다시 얻는 것뿐이다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockWalletsForSettlement(Collection<Long> userIds, Long assetId) {
+        long krwLockStarted = profiler.tick();
+        walletRepository.lockKrwWalletsInUserIdOrder(userIds);
+        profiler.record(Phase.SETTLE_KRW_WALLET_LOCK, krwLockStarted);
+
+        long assetLockStarted = profiler.tick();
+        walletRepository.lockAssetWalletsInUserIdOrder(userIds, assetId);
+        profiler.record(Phase.SETTLE_ASSET_WALLET_LOCK, assetLockStarted);
+    }
 
     @Transactional
     public Trade saveTrade(Long buyOrderId, Long sellOrderId, String assetSymbol, BigDecimal price, BigDecimal quantity,

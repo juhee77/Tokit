@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -41,6 +42,17 @@ public interface WalletRepository extends JpaRepository<Wallet, Long> {
     
     @Query("SELECT w FROM Wallet w WHERE w.user.id = :userId AND w.asset IS NULL")
     Optional<Wallet> findKrwWalletByUserId(@Param("userId") Long userId);
+
+    /** 여러 사용자의 원화 지갑을 userId 오름차순으로 한 번에 잠근다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT w FROM Wallet w WHERE w.user.id IN :userIds AND w.asset IS NULL ORDER BY w.user.id")
+    List<Wallet> lockKrwWalletsInUserIdOrder(@Param("userIds") Collection<Long> userIds);
+
+    /** 여러 사용자의 해당 종목 지갑을 userId 오름차순으로 한 번에 잠근다. 없는 지갑은 건너뛴다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT w FROM Wallet w WHERE w.user.id IN :userIds AND w.asset.id = :assetId ORDER BY w.user.id")
+    List<Wallet> lockAssetWalletsInUserIdOrder(@Param("userIds") Collection<Long> userIds,
+                                               @Param("assetId") Long assetId);
 
     // 원화(KRW) 지갑 전체 조회 (매수 홀딩 정산 드라이런 용)
     @Query("SELECT w FROM Wallet w WHERE w.asset IS NULL")
