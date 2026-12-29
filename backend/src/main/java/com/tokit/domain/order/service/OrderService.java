@@ -113,20 +113,47 @@ public class OrderService {
 
     @Transactional
     public void cancelOrder(Long orderId, Long userId) {
-        Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
-
-        if (!order.getUserId().equals(userId)) {
+        OrderRepository.OrderKey key = findKey(orderId);
+        if (!key.getUserId().equals(userId)) {
             throw new BusinessException(ErrorCode.HANDLE_ACCESS_DENIED);
         }
+        if (!cancelUnderAssetLock(orderId, key.getAssetSymbol())) {
+            throw new BusinessException(ErrorCode.ORDER_ALREADY_CLOSED);
+        }
+    }
 
-        // 매칭과 동일하게 종목 행 락을 먼저 잡는다. 락 순서를 맞춰야 교착이 생기지 않고,
-        // 비동기 매칭이 진행 중인 주문을 취소해도 두 경로가 서로의 갱신을 덮어쓰지 않는다.
-        assetRepository.findBySymbolForUpdate(order.getAssetSymbol())
+    /**
+     * 주문이 아직 활성 상태면 취소하고 홀딩을 해제한다. (운영자 복구 경로)
+     *
+     * @return 취소했으면 true, 이미 체결·취소되어 해제할 홀딩이 없으면 false
+     */
+    @Transactional
+    public boolean cancelIfActive(Long orderId) {
+        return cancelUnderAssetLock(orderId, findKey(orderId).getAssetSymbol());
+    }
+
+    private OrderRepository.OrderKey findKey(Long orderId) {
+        return orderRepository.findKeyById(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
+    }
+
+    /**
+     * 종목 락을 잡은 <b>뒤에</b> 주문을 읽어 취소한다.
+     *
+     * <p>락을 잡기 전에 주문 엔티티를 읽으면, 락을 기다리는 사이 커밋된 체결이 보이지 않는다.
+     * 같은 트랜잭션의 재조회는 영속성 컨텍스트에 있는 옛 엔티티를 돌려주기 때문이다. 그 잔량으로
+     * 홀딩을 풀면 이미 매도자에게 지급한 돈을 매수자에게도 돌려주게 된다. 그래서 락에 필요한
+     * 종목 심볼은 엔티티가 아니라 값으로만 읽는다.
+     */
+    private boolean cancelUnderAssetLock(Long orderId, String assetSymbol) {
+        // 매칭과 동일하게 종목 행 락을 먼저 잡는다. 락 순서를 맞춰야 교착이 생기지 않는다.
+        assetRepository.findBySymbolForUpdate(assetSymbol)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ASSET_NOT_FOUND));
 
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
         if (order.getStatus() != OrderStatus.OPEN && order.getStatus() != OrderStatus.PARTIAL) {
-            throw new BusinessException(ErrorCode.ORDER_ALREADY_CLOSED);
+            return false;
         }
 
         // 미체결 잔량만큼 홀딩되어 있던 예치금/자산을 반환
@@ -149,6 +176,7 @@ public class OrderService {
 
         order.cancel();
         tradingMetrics.recordOrderCanceled();
+        return true;
     }
 
     public Order getOrderById(Long id) {

@@ -75,4 +75,14 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
                                                             @Param("type") OrderType type,
                                                             @Param("statuses") List<OrderStatus> statuses,
                                                             Pageable pageable);
+
+    /** 엔티티를 영속성 컨텍스트에 올리지 않고 읽는 주문의 소유자와 종목. 둘 다 접수 뒤에 바뀌지 않는다. */
+    interface OrderKey {
+        Long getUserId();
+        String getAssetSymbol();
+    }
+
+    /** 종목 락을 잡기 전에 주문 엔티티를 읽으면 락 이후에도 옛 잔량이 보이므로, 락에 필요한 값만 읽는다. */
+    @Query("select o.user.id as userId, o.asset.symbol as assetSymbol from Order o where o.id = :id")
+    Optional<OrderKey> findKeyById(@Param("id") Long id);
 }

@@ -140,26 +140,23 @@ class FailedOrderEventServiceTest {
     void cancelAndResolve_ActiveOrder_CancelsAndResolves() {
         FailedOrderEvent failed = failedRecord();
         when(failedOrderEventRepository.findById(1L)).thenReturn(Optional.of(failed));
-        when(orderRepository.findById(100L)).thenReturn(Optional.of(order));
+        when(orderService.cancelIfActive(100L)).thenReturn(true);
 
         service.cancelAndResolve(1L);
 
-        verify(orderService).cancelOrder(100L, 7L);
         assertThat(failed.getStatus()).isEqualTo(FailedOrderEvent.Status.RESOLVED);
         assertThat(failed.getResolution()).isEqualTo(FailedOrderEvent.Resolution.CANCELED);
     }
 
     @Test
     @DisplayName("cancelAndResolve: 이미 닫힌 주문은 취소 없이 ALREADY_CLOSED로 종결한다.")
-    void cancelAndResolve_ClosedOrder_ResolvesWithoutCancel() {
-        ReflectionTestUtils.setField(order, "status", OrderStatus.CANCELED);
+    void cancelAndResolve_ClosedOrder_ResolvesAsAlreadyClosed() {
         FailedOrderEvent failed = failedRecord();
         when(failedOrderEventRepository.findById(1L)).thenReturn(Optional.of(failed));
-        when(orderRepository.findById(100L)).thenReturn(Optional.of(order));
+        when(orderService.cancelIfActive(100L)).thenReturn(false);
 
         service.cancelAndResolve(1L);
 
-        verifyNoInteractions(orderService);
         assertThat(failed.getResolution()).isEqualTo(FailedOrderEvent.Resolution.ALREADY_CLOSED);
     }
 
