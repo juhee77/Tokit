@@ -283,4 +283,33 @@ class AssetServiceTest {
         verify(subscriptionRepository, never()).sumAmountByUserSince(any(), any());
         verify(subscriptionRepository, times(1)).save(any());
     }
+
+    @Test
+    @DisplayName("subscribeAsset: 나누어떨어지지 않는 금액은 버림해 납입액보다 많은 토큰을 배정하지 않는다.")
+    void subscribeAsset_RoundsQuantityDown() throws Exception {
+        setField(subscribingAsset, "issuePrice", new BigDecimal("30000"));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(kycUser));
+        when(assetRepository.findBySymbolForUpdate("TEHERAN-STO")).thenReturn(Optional.of(subscribingAsset));
+        when(subscriptionRepository.sumTokenQuantityByAsset(10L)).thenReturn(BigDecimal.ZERO);
+        when(walletRepository.findKrwWalletByUserIdWithPessimisticLock(1L)).thenReturn(Optional.of(krwWallet));
+        when(walletRepository.findAssetWalletByUserIdAndAssetIdWithPessimisticLock(1L, 10L)).thenReturn(Optional.of(tokenWallet));
+        when(subscriptionRepository.sumAmountByUserAndIssuer(1L, 7L)).thenReturn(BigDecimal.ZERO);
+        when(subscriptionRepository.sumAmountByUserSince(eq(1L), any(LocalDateTime.class))).thenReturn(BigDecimal.ZERO);
+
+        assetService.subscribeAsset("TEHERAN-STO", 1L, new BigDecimal("200000")); // 6.66666...
+
+        assertThat(tokenWallet.getBalance()).isEqualByComparingTo("6.6666");
+    }
+
+    @Test
+    @DisplayName("subscribeAsset: 토큰이 한 단위도 배정되지 않는 금액은 돈을 받지 않고 거절한다.")
+    void subscribeAsset_AmountBelowOneUnit_Rejected() throws Exception {
+        setField(subscribingAsset, "issuePrice", new BigDecimal("100000000"));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(kycUser));
+        when(assetRepository.findBySymbolForUpdate("TEHERAN-STO")).thenReturn(Optional.of(subscribingAsset));
+
+        assertThatThrownBy(() -> assetService.subscribeAsset("TEHERAN-STO", 1L, new BigDecimal("5000")))
+                .isInstanceOf(BusinessException.class);
+        assertThat(krwWallet.getBalance()).isEqualByComparingTo("5000000");
+    }
 }

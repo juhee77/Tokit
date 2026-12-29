@@ -15,6 +15,7 @@ public enum ErrorCode {
 
     // User Exceptions
     MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "M001", " User not found"),
+    KYC_REQUIRED(HttpStatus.FORBIDDEN, "M003", " Identity verification required"),
     EMAIL_DUPLICATION(HttpStatus.BAD_REQUEST, "M002", " Email already registered"),
 
     // Auth Exceptions
@@ -24,6 +25,7 @@ public enum ErrorCode {
     // Asset Exceptions
     ASSET_NOT_FOUND(HttpStatus.NOT_FOUND, "A001", " Security Token not found"),
     INSUFFICIENT_BALANCE(HttpStatus.BAD_REQUEST, "A002", " Insufficient token balance"),
+    ASSET_NOT_TRADABLE(HttpStatus.CONFLICT, "A003", " Asset is not tradable"),
 
     // Order & Matching Exceptions
     ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "O001", " Order not found"),

@@ -1,5 +1,6 @@
 package com.tokit.domain.wallet.controller;
 
+import jakarta.validation.constraints.Digits;
 import com.tokit.domain.wallet.dto.WalletResponse;
 import com.tokit.domain.wallet.service.WalletService;
 import com.tokit.global.annotation.Idempotent;
@@ -39,6 +40,7 @@ public class WalletController {
     public record WalletAmountRequest(
             @NotNull(message = "금액은 필수입니다.")
             @Positive(message = "금액은 양수여야 합니다.")
+            @Digits(integer = 12, fraction = 0, message = "금액은 원 단위 정수여야 합니다.")
             BigDecimal amount
     ) {}
 

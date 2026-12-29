@@ -48,7 +48,17 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().status()).isEqualTo(500);
-        assertThat(response.getBody().message()).isEqualTo("DB Connection Timeout Error");
+        // 내부 사정이 담긴 예외 메시지는 응답에 싣지 않는다.
+        assertThat(response.getBody().message()).doesNotContain("DB Connection Timeout Error");
+    }
+
+    @Test
+    @DisplayName("서비스가 요청을 거절한 IllegalArgumentException은 500이 아니라 사유와 함께 400으로 응답한다.")
+    void handleIllegalArgumentException_ReturnsBadRequest() {
+        ResponseEntity<ApiResponse<Object>> response = globalExceptionHandler.handleIllegalArgumentException(
+                new IllegalArgumentException("매수 주문을 위한 예치금이 부족합니다."));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody().message()).isEqualTo("매수 주문을 위한 예치금이 부족합니다.");
     }
 }
-
