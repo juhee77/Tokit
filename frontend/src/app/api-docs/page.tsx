@@ -1,18 +1,6 @@
-"use client"
-
-import { useState } from "react"
-import { 
-  Code, 
-  Terminal, 
-  Settings, 
-  Layers, 
-  Key, 
-  Check, 
-  Copy, 
-  Radio, 
-  ArrowRight,
-  Database
-} from "lucide-react"
+import Link from "next/link"
+import { Code, Key, Radio, Database } from "lucide-react"
+import { CodeSample, CopyButton } from "@/components/sto/api-docs-controls"
 
 interface ApiEndpoint {
   id: string
@@ -183,16 +171,15 @@ const REST_ENDPOINTS: ApiEndpoint[] = [
   }
 ]
 
-export default function ApiDocsPage() {
-  const [activeSection, setActiveSection] = useState<string>("overview")
-  const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [codeType, setCodeType] = useState<"curl" | "javascript">("curl")
+const SECTIONS = ["overview", "idempotency", "stomp", "sse", ...REST_ENDPOINTS.map((e) => e.id)]
 
-  const copyToClipboard = (text: string, id: string) => {
-    navigator.clipboard.writeText(text)
-    setCopiedId(id)
-    setTimeout(() => setCopiedId(null), 1500)
-  }
+function sectionHref(section: string) {
+  return `/api-docs?section=${section}`
+}
+
+export default async function ApiDocsPage({ searchParams }: PageProps<"/api-docs">) {
+  const { section } = await searchParams
+  const activeSection = typeof section === "string" && SECTIONS.includes(section) ? section : "overview"
 
   return (
     <div className="flex flex-col lg:flex-row gap-6 max-w-7xl mx-auto pb-12">
@@ -205,34 +192,37 @@ export default function ApiDocsPage() {
           </div>
 
           <div className="space-y-1 text-xs">
-            <button
-              onClick={() => setActiveSection("overview")}
-              className={`w-full text-left px-3 py-2 rounded-lg font-semibold transition-all ${
+            <Link
+              href={sectionHref("overview")}
+              scroll={false}
+              className={`block w-full text-left px-3 py-2 rounded-lg font-semibold transition-all ${
                 activeSection === "overview"
                   ? "bg-secondary text-secondary-foreground"
                   : "text-muted-foreground hover:text-foreground hover:bg-surface-container/40"
               }`}
             >
               Overview & Base URL
-            </button>
-            <button
-              onClick={() => setActiveSection("idempotency")}
-              className={`w-full text-left px-3 py-2 rounded-lg font-semibold transition-all ${
+            </Link>
+            <Link
+              href={sectionHref("idempotency")}
+              scroll={false}
+              className={`block w-full text-left px-3 py-2 rounded-lg font-semibold transition-all ${
                 activeSection === "idempotency"
                   ? "bg-secondary text-secondary-foreground"
                   : "text-muted-foreground hover:text-foreground hover:bg-surface-container/40"
               }`}
             >
               멱등키 (Idempotency) 검증
-            </button>
+            </Link>
             <div className="pt-2 pb-1 px-3 text-[10px] uppercase font-bold text-muted-foreground tracking-wider">
               REST APIs
             </div>
             {REST_ENDPOINTS.map((endpoint) => (
-              <button
+              <Link
                 key={endpoint.id}
-                onClick={() => setActiveSection(endpoint.id)}
-                className={`w-full text-left px-3 py-2 rounded-lg font-semibold transition-all flex items-center justify-between ${
+                href={sectionHref(endpoint.id)}
+              scroll={false}
+                className={`flex w-full text-left px-3 py-2 rounded-lg font-semibold transition-all items-center justify-between ${
                   activeSection === endpoint.id
                     ? "bg-secondary text-secondary-foreground"
                     : "text-muted-foreground hover:text-foreground hover:bg-surface-container/40"
@@ -246,31 +236,33 @@ export default function ApiDocsPage() {
                 }`}>
                   {endpoint.method}
                 </span>
-              </button>
+              </Link>
             ))}
             <div className="pt-2 pb-1 px-3 text-[10px] uppercase font-bold text-muted-foreground tracking-wider">
               Streaming Protocols
             </div>
-            <button
-              onClick={() => setActiveSection("stomp")}
-              className={`w-full text-left px-3 py-2 rounded-lg font-semibold transition-all ${
+            <Link
+              href={sectionHref("stomp")}
+              scroll={false}
+              className={`block w-full text-left px-3 py-2 rounded-lg font-semibold transition-all ${
                 activeSection === "stomp"
                   ? "bg-secondary text-secondary-foreground"
                   : "text-muted-foreground hover:text-foreground hover:bg-surface-container/40"
               }`}
             >
               STOMP WebSocket (호가창)
-            </button>
-            <button
-              onClick={() => setActiveSection("sse")}
-              className={`w-full text-left px-3 py-2 rounded-lg font-semibold transition-all ${
+            </Link>
+            <Link
+              href={sectionHref("sse")}
+              scroll={false}
+              className={`block w-full text-left px-3 py-2 rounded-lg font-semibold transition-all ${
                 activeSection === "sse"
                   ? "bg-secondary text-secondary-foreground"
                   : "text-muted-foreground hover:text-foreground hover:bg-surface-container/40"
               }`}
             >
               SSE (체결 내역 스트림)
-            </button>
+            </Link>
           </div>
         </div>
       </div>
@@ -293,12 +285,7 @@ export default function ApiDocsPage() {
                 </p>
                 <div className="flex items-center justify-between bg-surface border border-outline-variant/80 rounded px-3 py-2 font-mono text-xs">
                   <span className="text-secondary select-all">http://localhost:8080</span>
-                  <button 
-                    onClick={() => copyToClipboard("http://localhost:8080", "baseurl")}
-                    className="text-muted-foreground hover:text-foreground transition-colors"
-                  >
-                    {copiedId === "baseurl" ? <Check className="w-4 h-4 text-green-400" /> : <Copy className="w-4 h-4" />}
-                  </button>
+                  <CopyButton text={"http://localhost:8080"} className="text-muted-foreground hover:text-foreground transition-colors" />
                 </div>
               </div>
 
@@ -378,12 +365,7 @@ export default function ApiDocsPage() {
                     <span className="text-muted-foreground font-semibold">{endpoint.method}</span>
                     <span className="text-secondary select-all">{endpoint.path}</span>
                   </div>
-                  <button 
-                    onClick={() => copyToClipboard(endpoint.path, endpoint.id + "-path")}
-                    className="text-muted-foreground hover:text-foreground transition-colors"
-                  >
-                    {copiedId === endpoint.id + "-path" ? <Check className="w-4 h-4 text-green-400" /> : <Copy className="w-4 h-4" />}
-                  </button>
+                  <CopyButton text={endpoint.path} className="text-muted-foreground hover:text-foreground transition-colors" />
                 </div>
 
                 {/* Headers / Params Tables */}
@@ -451,43 +433,7 @@ export default function ApiDocsPage() {
                     </div>
                   </div>
 
-                  {/* Right: Code Playground */}
-                  <div className="space-y-2">
-                    <div className="flex justify-between items-center border-b border-outline-variant/40 pb-2">
-                      <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider flex items-center gap-1">
-                        <Terminal className="w-3.5 h-3.5" /> Sample Request
-                      </p>
-                      <div className="flex gap-2 text-[10px] font-semibold">
-                        <button 
-                          onClick={() => setCodeType("curl")}
-                          className={`px-2 py-0.5 rounded ${codeType === "curl" ? "bg-secondary text-secondary-foreground" : "text-muted-foreground"}`}
-                        >
-                          cURL
-                        </button>
-                        <button 
-                          onClick={() => setCodeType("javascript")}
-                          className={`px-2 py-0.5 rounded ${codeType === "javascript" ? "bg-secondary text-secondary-foreground" : "text-muted-foreground"}`}
-                        >
-                          Javascript
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="relative">
-                      <pre className="bg-surface-container border border-outline-variant rounded p-3 font-mono text-[10px] text-foreground overflow-x-auto min-h-36 max-h-96">
-                        {codeType === "curl" ? endpoint.curlExample : endpoint.jsExample}
-                      </pre>
-                      <button
-                        onClick={() => copyToClipboard(
-                          codeType === "curl" ? endpoint.curlExample : endpoint.jsExample, 
-                          endpoint.id + "-code"
-                        )}
-                        className="absolute right-2 top-2 bg-surface hover:bg-surface/80 border border-outline-variant text-muted-foreground hover:text-foreground p-1.5 rounded transition-all"
-                      >
-                        {copiedId === endpoint.id + "-code" ? <Check className="w-3 h-3 text-green-400" /> : <Copy className="w-3 h-3" />}
-                      </button>
-                    </div>
-                  </div>
+                  <CodeSample key={endpoint.id} curl={endpoint.curlExample} javascript={endpoint.jsExample} />
                 </div>
 
               </div>
